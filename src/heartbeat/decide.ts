@@ -98,6 +98,8 @@ export interface Seen {
   readonly folders?: readonly string[];
   /** Set when far more than a minute passed since the runner's last pulse: the machine slept in between. */
   readonly slept?: boolean;
+  /** Set when what runs the jobs can't search the web or open a page, so the scout looks at the home instead. */
+  readonly noWeb?: boolean;
   /** Set on the runner's last tick before `/heartbeat off` releases it: every run it holds ends, attached or not. */
   readonly off?: boolean;
 }

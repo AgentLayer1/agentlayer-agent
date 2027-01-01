@@ -664,6 +664,7 @@ describe('what a runner sends', () => {
     const { parseSeen } = await import('./tick');
     expect(parseSeen(JSON.stringify({ token: 'tok', agents: ['a'] }))?.agents).toEqual(['a']);
     expect([true, 'yes', undefined].map((slept) => parseSeen(JSON.stringify({ token: 'tok', agents: [], slept }))?.slept)).toEqual([true, undefined, undefined]);
+    expect([true, undefined].map((noWeb) => parseSeen(JSON.stringify({ token: 'tok', agents: [], noWeb }))?.noWeb)).toEqual([true, undefined]);
     expect(parseSeen(JSON.stringify({ token: 'tok', agents: [{ id: 'a' }] }))).toBeNull();
     expect(parseSeen(JSON.stringify({ token: 'tok', agents: ['a', ''] }))).toBeNull();
     expect(parseSeen(JSON.stringify({ token: 'tok' }))).toBeNull();

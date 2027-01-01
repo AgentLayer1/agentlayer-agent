@@ -29,7 +29,8 @@
  * and under the PowerShell Codex uses on Windows.
  *
  * Usage: codex-setup.ts --home <dir> [--plugin-root <dir>] [--write] [--claude-user-settings <file>] [--codex-user-config <file>] [--models-cache <file>]
- *   Prints the merged hooks document. With --write it writes the files whose content
+ *   Prints the merged hooks document. With --check it prints `{ isCurrent }`, whether the limits in the
+ *   home's config are the ones its rules ask for now, and writes nothing. With --write it writes the files whose content
  *   differs and prints `{ hooks, mcp, rules, agents, entries, profile, signInBlocked, operatorDir, account, notes, restore }`:
  *   each file as `{ path, changed }`, so the caller knows a hook re-trust is due; `signInBlocked` whether the rules in
  *   force keep an account's sign-in from the agent; `account` the one in use, its links brought up to date; `restore`
@@ -661,7 +662,12 @@ const writeIfChanged = (path: string, text: string): { path: string; changed: bo
   return { path, changed };
 };
 
-if (!args.includes('--write')) {
+const limitsIn = (tables: TomlDocument): string =>
+  JSON.stringify([valueAt(tables, 'permissions', pluginName), valueAt(tables, 'features', 'network_proxy')]);
+
+if (args.includes('--check')) {
+  process.stdout.write(`${JSON.stringify({ isCurrent: limitsIn(existingTables) === limitsIn(generatedTables) })}\n`);
+} else if (!args.includes('--write')) {
   process.stdout.write(hooksText);
 } else {
   const verdict = differs(configPath, configText) ? askCodex(ownText, pluginName) : undefined;

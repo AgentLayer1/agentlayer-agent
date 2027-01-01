@@ -1,7 +1,9 @@
+import { FOLDERS } from '@/config';
+import { secretsReadBlocked } from '@/shared/sandbox-probe';
 import type { EngineJob } from '@/hosts/contract';
 import { valueAt } from '@/shared/json-block';
 import { afterAll, describe, expect, test } from 'bun:test';
-import { mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { codexEngine } from './engine';
@@ -17,15 +19,13 @@ const tool = (name: string, isPlugins = true) => ({
   isPlugins
 });
 
-const run = (script: FakeScript, job: Partial<EngineJob> = {}) => {
+const run = (script: FakeScript, job: Partial<EngineJob> = {}, isCurrent = true) => {
   const heardAt = join(ROOT, crypto.randomUUID());
   const calls: string[] = [];
-  const engine = codexEngine([
-    process.execPath,
-    resolve(import.meta.dir, '../../../../test/codex/fake.ts'),
-    JSON.stringify(script),
-    heardAt
-  ]);
+  const engine = codexEngine(
+    [process.execPath, resolve(import.meta.dir, '../../../../test/codex/fake.ts'), JSON.stringify(script), heardAt],
+    async () => isCurrent
+  );
   const started = engine.start(ROOT, {
     brief: 'Do it.',
     tools: [tool('task_query')],
@@ -89,6 +89,56 @@ describe('codexEngine', () => {
     expect(asked('turn/start')).toBeUndefined();
   });
 
+  test('starts nothing in a home whose rules changed since its Codex config was written', async () => {
+    const { started, asked } = run({ end: { status: 'completed' } }, {}, false);
+    expect((await started.ended).answer).toContain('rules changed');
+    expect(asked('turn/start')).toBeUndefined();
+  });
+
+  test('runs a command in the home’s own sandbox, and ends one still running when the job stops', async () => {
+    const said: unknown[] = [];
+    const ran = run(
+      {
+        calls: [{ tool: 'task_query' }],
+        command: { exitCode: 1, stdout: 'none' },
+        end: { status: 'completed', text: 'quiet: nothing' }
+      },
+      {
+        answer: async (_tool, _input, sandbox) => {
+          said.push(await sandbox.run(['grep', 'x'], 5_000));
+          return { content: [], ok: true };
+        }
+      }
+    );
+    await ran.started.ended;
+    expect(said).toEqual([{ code: 1, out: 'none', err: '' }]);
+    expect(ran.asked('command/exec')).toMatchObject({
+      command: ['grep', 'x'],
+      cwd: ROOT,
+      permissionProfile: 'agentlayer',
+      timeoutMs: 5_000
+    });
+
+    const { promise: isCalled, resolve: called } = Promise.withResolvers<void>();
+    const stuck = run(
+      { calls: [{ tool: 'task_query' }] },
+      {
+        answer: async (_tool, _input, sandbox) => {
+          const command = sandbox.run(['sleep', '60'], 60_000);
+          called();
+          await command;
+          return { content: [], ok: true };
+        }
+      }
+    );
+    await isCalled;
+    stuck.started.stop('dropped');
+    await stuck.started.ended;
+    expect(stuck.asked('command/exec/terminate')).toEqual({
+      processId: valueAt(stuck.asked('command/exec'), 'processId')
+    });
+  });
+
   test('leaves out a plugin tool the operator turned off in Codex or set to ask', async () => {
     const config = {
       features: { network_proxy: { enabled: true } },
@@ -137,6 +187,41 @@ describe('codexEngine', () => {
     await Bun.sleep(20);
     expect(heard().some((item) => valueAt(item, 'method') === 'turn/interrupt')).toBe(true);
     expect(heard().some((item) => valueAt(item, 'result', 'success') === true)).toBe(false);
+  });
+
+  test.skipIf(secretsReadBlocked())('never hands Codex the home’s secrets, which a command could print', async () => {
+    const env = join(FOLDERS.SECRETS, '.env');
+    mkdirSync(FOLDERS.SECRETS, { recursive: true });
+    writeFileSync(env, 'PERPLEXITY_API_KEY=made-up-value\n');
+    const script: FakeScript = { end: { status: 'completed', text: 'quiet: nothing' } };
+    const code = `
+      const { codexEngine } = await import('${resolve(import.meta.dir, 'engine.ts')}');
+      const { env } = await import('@/shared/env');
+      const engine = codexEngine(JSON.parse(process.argv[1]), async () => true);
+      const job = { brief: 'x', tools: [], answer: async () => ({ content: [], ok: true }) };
+      await engine.start(process.env.AGENT_HOME, job).ended;
+      console.log(env('PERPLEXITY_API_KEY') === undefined ? 'not loaded' : 'loaded');
+    `;
+    const heardAt = join(ROOT, crypto.randomUUID());
+    const command = [
+      process.execPath,
+      resolve(import.meta.dir, '../../../../test/codex/fake.ts'),
+      JSON.stringify(script),
+      heardAt
+    ];
+    try {
+      const { stdout } = Bun.spawnSync([process.execPath, '-e', code, JSON.stringify(command)], {
+        cwd: resolve(import.meta.dir, '../../../..'),
+        env: { PATH: process.env.PATH, AGENT_HOME: FOLDERS.HOME }
+      });
+      expect(stdout.toString(), 'the control: this process did hold it').toContain('loaded');
+      expect(stdout.toString()).not.toContain('not loaded');
+      const names = valueAt(JSON.parse(readFileSync(heardAt, 'utf-8').split('\n')[0] ?? ''), 'env');
+      expect(names).toContain('PATH');
+      expect(names).not.toContain('PERPLEXITY_API_KEY');
+    } finally {
+      rmSync(env, { force: true });
+    }
   });
 
   test('never hands Codex an API key or another address from the shell', async () => {

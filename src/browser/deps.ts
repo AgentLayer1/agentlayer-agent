@@ -1,8 +1,9 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
 import type { BrowserContext, BrowserContextOptions, BrowserType } from 'playwright';
 import { log } from '@/shared/log';
 import { PLUGIN_SOURCE_ROOT } from '@/shared/naming';
 import { readable } from '@/shared/readable';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export interface AcquiredContext {
@@ -47,6 +48,21 @@ export const chromiumInstalled = (): boolean => {
     return false;
   }
 };
+
+/**
+ * Whether the Chromium the servers use is there, for a process that isn't one: looks for its folder, since playwright
+ * places the browser by an environment variable only the servers are given.
+ */
+export const pageReaderInstalled = (): boolean =>
+  ['playwright', 'playwright-core'].some((name) => {
+    try {
+      return readdirSync(join(PLUGIN_SOURCE_ROOT, 'node_modules', name, '.local-browsers')).some((entry) =>
+        entry.startsWith('chromium')
+      );
+    } catch {
+      return false;
+    }
+  });
 
 // On a fresh Linux/WSL2 distro chromium's system libs (libnss3, libgbm1, libasound2) are missing; `playwright install-deps`
 // fixes it but needs sudo, so postinstall can't run it.

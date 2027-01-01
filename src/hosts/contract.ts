@@ -96,6 +96,14 @@ export interface EngineTool {
   readonly isPlugins: boolean;
 }
 
+/** Runs a command in the host's own sandbox, under the limits the home set for it. */
+export interface EngineSandbox {
+  readonly run: (
+    command: readonly string[],
+    timeoutMs: number
+  ) => Promise<{ readonly code: number; readonly out: string; readonly err: string }>;
+}
+
 export interface EngineJob {
   /** The whole of what the job is told. */
   readonly brief: string;
@@ -105,7 +113,8 @@ export interface EngineJob {
   /** Carries out a call the model made, or refuses it. Called one at a time. */
   readonly answer: (
     tool: string,
-    input: unknown
+    input: unknown,
+    sandbox: EngineSandbox
   ) => Promise<{ readonly content: readonly EngineContent[]; readonly ok: boolean }>;
 }
 

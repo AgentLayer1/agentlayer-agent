@@ -1,6 +1,7 @@
 /**
- * Web search MCP tool (web_search) — typed wrapper over the Perplexity Search API.
+ * Web search MCP tool (web_search): Perplexity's Search API, or Google through SerpAPI when that is the only key.
  */
+import { serpSearch } from '@/seo/serpapi';
 import { secret } from '@/shared/env';
 import { log } from '@/shared/log';
 import { defineTool, type ToolDef } from '@/shared/tool-def';
@@ -9,6 +10,9 @@ import { z } from 'zod';
 import { fetchSignal } from '@/shared/call-signal';
 
 const ENDPOINT = 'https://api.perplexity.ai/search';
+
+/** The keys it searches with, the first one set winning. */
+export const SEARCH_KEYS = ['PERPLEXITY_API_KEY', 'SERPAPI_KEY'] as const;
 
 interface PerplexityRawResponse {
   id?: string;
@@ -31,11 +35,48 @@ interface PerplexityRequestBody {
   country?: string;
 }
 
+interface SearchQuery {
+  readonly query: string;
+  readonly max_results?: number;
+  readonly recency?: 'hour' | 'day' | 'week' | 'month' | 'year';
+  readonly domains?: readonly string[];
+  readonly country?: string;
+}
+
+/** The same question for Google: the window in `tbs`, and the sites in the query, where Google reads them. */
+export const googleParams = ({
+  query,
+  max_results = 10,
+  recency,
+  domains,
+  country
+}: SearchQuery): Record<string, string> => ({
+  q: domains?.length ? `${query} (${domains.map((domain) => `site:${domain}`).join(' OR ')})` : query,
+  num: String(max_results),
+  ...(recency ? { tbs: `qdr:${recency[0]}` } : {}),
+  ...(country ? { gl: country.toLowerCase() } : {})
+});
+
+const searchGoogle = async (key: string, asked: SearchQuery): Promise<string> => {
+  const raw = await serpSearch(key, googleParams(asked));
+  const results = (raw.organic_results ?? []).slice(0, asked.max_results ?? 10).map((item) => ({
+    title: item.title ?? '',
+    url: item.link ?? '',
+    snippet: item.snippet ?? '',
+    date: item.date ?? null
+  }));
+  log.info(`serpapi "${asked.query}" results=${results.length}${asked.recency ? ` recency=${asked.recency}` : ''}`);
+  return untrusted(
+    `serpapi:${asked.query}`,
+    JSON.stringify({ query: asked.query, result_count: results.length, results }, null, 2)
+  );
+};
+
 export const tools: ToolDef[] = [
   defineTool({
     name: 'web_search',
     description:
-      'Search the web via Perplexity. Returns a ranked list of {title, url, snippet, date} — no AI synthesis. Best for news, fact-finding, source discovery. Supports recency + domain filters.',
+      'Search the web via Perplexity, or Google when the home has only a SerpAPI key. Returns a ranked list of {title, url, snippet, date} — no AI synthesis. Best for news, fact-finding, source discovery. Supports recency + domain filters.',
     inputSchema: {
       query: z.string(),
       max_results: z.number().int().min(1).max(20).optional().describe('1–20, default 10'),
@@ -47,8 +88,12 @@ export const tools: ToolDef[] = [
     handler: async ({ query, max_results, recency, domains, country, max_tokens_per_page }) => {
       const key = await secret('PERPLEXITY_API_KEY');
       if (!key) {
+        const serpKey = await secret('SERPAPI_KEY');
+        if (serpKey) {
+          return searchGoogle(serpKey, { query, max_results, recency, domains, country });
+        }
         throw new Error(
-          "PERPLEXITY_API_KEY env var not set. Perplexity is optional: use the host's built-in web search instead."
+          "PERPLEXITY_API_KEY env var not set, nor SERPAPI_KEY. Both are optional: use the host's built-in web search instead, and go without when it has none."
         );
       }
 

@@ -1,6 +1,14 @@
 import { FOLDERS, MCP_PREFIX, staticContextFiles } from '@/config';
 import { decideForHome } from '@/hooks/home-rules';
-import type { EngineContent, EngineEnd, EngineRun, EngineTool, HostAdapter, ToolCall } from '@/hosts/contract';
+import type {
+  EngineContent,
+  EngineEnd,
+  EngineRun,
+  EngineSandbox,
+  EngineTool,
+  HostAdapter,
+  ToolCall
+} from '@/hosts/contract';
 import { valueAt } from '@/shared/json-block';
 import { openPeer, type Peer } from '@/shared/json-lines';
 import { log as baseLog } from '@/shared/log';
@@ -12,7 +20,7 @@ import { z } from 'zod';
 import { ENGINE_TOOLS } from '../../../mods/heartbeat/beat';
 import { judge, type Surroundings } from '../../../mods/heartbeat/policy';
 import type { Run } from '../../../mods/types';
-import { HAND_TOOLS, fileIn } from './tools';
+import { HAND_TOOLS } from './tools';
 
 const log = baseLog.with('heartbeat');
 
@@ -73,7 +81,7 @@ const openServer = (command: readonly [string, ...string[]]): Peer =>
   openPeer({
     command,
     cwd: FOLDERS.HOME,
-    env: { ...process.env, AGENT_HOME: FOLDERS.HOME },
+    env: { ...process.env, AGENT_HOME: FOLDERS.HOME, PLAYWRIGHT_BROWSERS_PATH: '0' },
     answer: async () => {
       throw new Error('nobody is here to answer');
     }
@@ -150,7 +158,9 @@ const contentOf = (result: unknown): EngineContent[] => {
 
 const callOf = (tool: string, input: unknown): ToolCall => {
   const own = ownName(tool);
-  return own === undefined ? { kind: 'read', path: fileIn(input) } : { kind: 'mcp', server: pluginName(), tool: own };
+  return own === undefined
+    ? (HAND_TOOLS[tool]?.asks(input) ?? { kind: 'other' })
+    : { kind: 'mcp', server: pluginName(), tool: own };
 };
 
 /** Starts one run the tick handed over, on the host's engine, with the plugin's own server beside it. */
@@ -162,12 +172,13 @@ export const startJob = (run: Run, { host, holds, now, server: command = OWN_SER
 
   const isLate = (): boolean => !(now() <= Date.parse(run.deadlineAt));
 
-  const answer = async (name: string, input: unknown): Promise<Answer> => {
+  const answer = async (name: string, input: unknown, sandbox: EngineSandbox): Promise<Answer> => {
     const tool = run.policy.tools.find((item) => (ownName(item) ?? item) === name);
     if (!tool) {
       return refuse(NOT_THIS_JOBS);
     }
-    const ruling = await judge(run, { tool, input, isReadOnly: tool === 'Read' }, { plugin: pluginName(), look });
+    const isReadOnly = HAND_TOOLS[tool]?.isReadOnly === true;
+    const ruling = await judge(run, { tool, input, isReadOnly }, { plugin: pluginName(), look });
     if (ruling !== 'engine' && ruling.decision === 'deny') {
       return refuse(ruling.reason ?? NO_RULE);
     }
@@ -176,7 +187,9 @@ export const startJob = (run: Run, { host, holds, now, server: command = OWN_SER
     if (home?.decision === 'deny') {
       return refuse(home.reason);
     }
-    if (home?.decision === 'force_ask') {
+    // A command the agreement itself names was approved with it, and Claude's runner answers yes to it too.
+    const isAgreed = tool === 'Bash' && ruling === 'engine' && run.policy.answersDialogs;
+    if (home?.decision === 'force_ask' && !isAgreed) {
       return refuse(NEEDS_A_PERSON);
     }
     if (isOwn && home === null) {
@@ -189,12 +202,12 @@ export const startJob = (run: Run, { host, holds, now, server: command = OWN_SER
     if (!holds()) {
       return refuse(LOCK_LOST);
     }
+    const leftMs = Math.max(1, Date.parse(run.deadlineAt) - now());
     try {
       if (!isOwn) {
-        return { content: (await HAND_TOOLS[tool]?.run(input)) ?? [], ok: true };
+        return { content: (await HAND_TOOLS[tool]?.run(input, { sandbox, leftMs })) ?? [], ok: true };
       }
-      const left = Math.max(1, Date.parse(run.deadlineAt) - now());
-      const result = await server?.ask('tools/call', { name, arguments: input ?? {} }, left);
+      const result = await server?.ask('tools/call', { name, arguments: input ?? {} }, leftMs);
       return { content: contentOf(result), ok: valueAt(result, 'isError') !== true };
     } catch (error) {
       return { content: [{ type: 'text', text: `Error: ${messageOf(error)}` }], ok: false };

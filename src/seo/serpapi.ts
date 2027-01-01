@@ -2,6 +2,7 @@
  * SerpAPI MCP tool — typed wrapper.
  */
 import { secret } from '@/shared/env';
+import { valueAt } from '@/shared/json-block';
 import { log } from '@/shared/log';
 import { defineTool, type ToolDef } from '@/shared/tool-def';
 import { untrusted } from '@/shared/untrusted';
@@ -10,7 +11,7 @@ import { fetchSignal } from '@/shared/call-signal';
 
 const ENDPOINT = 'https://serpapi.com/search.json';
 
-interface SerpRawResponse {
+export interface SerpRawResponse {
   search_parameters?: { engine?: string; google_domain?: string; gl?: string; hl?: string; device?: string };
   search_information?: { total_results?: number; time_taken_displayed?: number };
   organic_results?: Array<{
@@ -20,6 +21,7 @@ interface SerpRawResponse {
     displayed_link?: string;
     snippet?: string;
     source?: string;
+    date?: string;
   }>;
   ads?: Array<{ position?: number; title?: string; link?: string }>;
   answer_box?: { type?: string; title?: string; snippet?: string; link?: string; source?: { link?: string } };
@@ -109,6 +111,27 @@ export function trim(raw: SerpRawResponse, query: string) {
   };
 }
 
+const errorIn = (body: string): string | undefined => {
+  try {
+    const said = valueAt(JSON.parse(body), 'error');
+    return typeof said === 'string' ? said : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+/** One SerpAPI search, as it answers; `params` go in the URL beside the key. Throws with what went wrong. */
+export const serpSearch = async (key: string, params: Readonly<Record<string, string>>): Promise<SerpRawResponse> => {
+  const res = await fetch(`${ENDPOINT}?${new URLSearchParams({ engine: 'google', ...params, api_key: key })}`, {
+    signal: fetchSignal()
+  });
+  const body = await res.text();
+  if (!res.ok) {
+    throw new Error(`serpapi search failed (${res.status}): ${errorIn(body) ?? body.slice(0, 400)}`);
+  }
+  return JSON.parse(body) as SerpRawResponse;
+};
+
 export const tools: ToolDef[] = [
   defineTool({
     name: 'serpapi_search',
@@ -127,31 +150,17 @@ export const tools: ToolDef[] = [
     handler: async ({ query, engine, gl, hl, num, device, location, googleDomain }) => {
       const key = await secret('SERPAPI_KEY');
       if (!key) throw new Error('SERPAPI_KEY env var not set');
-      const params = new URLSearchParams({
+      const raw = await serpSearch(key, {
         q: query,
-        api_key: key,
         engine: engine ?? 'google',
         gl: gl ?? 'us',
-        hl: hl ?? 'en'
+        hl: hl ?? 'en',
+        ...(num ? { num: String(num) } : {}),
+        ...(device ? { device } : {}),
+        ...(location ? { location } : {}),
+        ...(googleDomain ? { google_domain: googleDomain } : {})
       });
-      if (num) params.set('num', String(num));
-      if (device) params.set('device', device);
-      if (location) params.set('location', location);
-      if (googleDomain) params.set('google_domain', googleDomain);
-
-      const res = await fetch(`${ENDPOINT}?${params.toString()}`, { signal: fetchSignal() });
-      const body = await res.text();
-      if (!res.ok) {
-        let detail = body.slice(0, 400);
-        try {
-          const parsed = JSON.parse(body) as { error?: string };
-          if (parsed.error) detail = parsed.error;
-        } catch {
-          // keep truncated
-        }
-        throw new Error(`serpapi search failed (${res.status}): ${detail}`);
-      }
-      const trimmed = trim(JSON.parse(body) as SerpRawResponse, query);
+      const trimmed = trim(raw, query);
       log.info(
         `serpapi "${trimmed.query}" device=${trimmed.device} organic=${trimmed.organic_results.length} features=${trimmed.serp_features.join(',') || 'none'}`
       );

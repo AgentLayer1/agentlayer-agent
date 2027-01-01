@@ -4,14 +4,20 @@
  * instructions or MCP servers, and every call back to the runner.
  */
 import { codexAccountOf } from '@/home/codex-account';
-import type { Engine, EngineEnd, EngineJob } from '@/hosts/contract';
+import type { Engine, EngineEnd, EngineJob, EngineSandbox } from '@/hosts/contract';
+import { envWithoutSecrets } from '@/shared/env';
 import { isRecord, valueAt } from '@/shared/json-block';
 import { openPeer, type Peer } from '@/shared/json-lines';
-import { pluginName, pluginVersion } from '@/shared/naming';
+import { bunFlags, PLUGIN_SOURCE_ROOT, pluginName, pluginVersion } from '@/shared/naming';
 import { serialQueue } from '@/shared/serial';
+import { randomUUID } from 'node:crypto';
+import { resolve } from 'node:path';
 
 /** Codex cuts a tool's result to this many tokens, from the middle; its own default loses most of a long one. */
 const RESULT_TOKENS = 200_000;
+const OUTPUT_BYTES = 1024 * 1024;
+// Codex ends a command at its own limit; this only covers its answer.
+const ANSWER_GRACE_MS = 15_000;
 // An API key or another address in the operator's shell would take a job off their plan.
 const NEVER_PASSED = ['OPENAI_API_KEY', 'CODEX_API_KEY', 'OPENAI_BASE_URL'];
 const EFFORT: Readonly<Record<string, string>> = { haiku: 'low', sonnet: 'medium' };
@@ -30,7 +36,9 @@ const messageOf = (error: unknown): string => (error instanceof Error ? error.me
 
 const envFor = (home: string): NodeJS.ProcessEnv => {
   const account = codexAccountOf(home);
-  const passed = Object.fromEntries(Object.entries(process.env).filter(([name]) => !NEVER_PASSED.includes(name)));
+  const passed = Object.fromEntries(
+    Object.entries(envWithoutSecrets()).filter(([name]) => !NEVER_PASSED.includes(name))
+  );
   return account ? { ...passed, CODEX_HOME: account } : passed;
 };
 
@@ -68,6 +76,29 @@ const configInForce = async (peer: Peer, home: string): Promise<unknown> => {
     throw new Error(`this home's limits aren't in its Codex config; run the upgrade from Codex to write them`);
   }
   return config;
+};
+
+const SETUP = resolve(PLUGIN_SOURCE_ROOT, 'skills', 'init', 'scripts', 'codex-setup.ts');
+
+/** Whether the limits in the home's Codex config are the ones its rules ask for now; throws when that can't be told. */
+const limitsAreCurrent = async (home: string): Promise<boolean> => {
+  const check = Bun.spawn([process.execPath, ...bunFlags(), SETUP, '--home', home, '--check'], {
+    cwd: home,
+    env: envFor(home),
+    stdout: 'pipe',
+    stderr: 'pipe'
+  });
+  const [out, errors, code] = await Promise.all([
+    new Response(check.stdout).text(),
+    new Response(check.stderr).text(),
+    check.exited
+  ]);
+  if (code !== 0) {
+    throw new Error(
+      `this home's Codex config couldn't be checked: ${errors.trim().split('\n').at(-1) ?? `exit ${code}`}`
+    );
+  }
+  return valueAt(JSON.parse(out), 'isCurrent') === true;
 };
 
 /** The plugin's tools the operator turned off in Codex, or set to ask, which nobody is here to answer. */
@@ -111,14 +142,18 @@ const openThread = async (peer: Peer, home: string, { tools }: EngineJob): Promi
   return id;
 };
 
-/** `command` starts Codex; a test gives a stand-in. */
-export const codexEngine = (command: readonly [string, ...string[]] = ['codex']): Engine => ({
+/** `command` starts Codex and `isCurrent` checks its limits; a test gives stand-ins. */
+export const codexEngine = (
+  command: readonly [string, ...string[]] = ['codex'],
+  isCurrent: (home: string) => Promise<boolean> = limitsAreCurrent
+): Engine => ({
   start: (home, job) => {
     const { promise: ended, resolve: finish } = Promise.withResolvers<EngineEnd>();
     const inTurn = serialQueue();
     let isOver = false;
     let answer = '';
     let stopTurn: (() => void) | undefined;
+    const commands = new Set<string>();
 
     const serve = async (method: string, params: unknown): Promise<unknown> => {
       if (method !== 'item/tool/call') {
@@ -128,7 +163,7 @@ export const codexEngine = (command: readonly [string, ...string[]] = ['codex'])
         if (isOver) {
           throw new Error('the job has ended');
         }
-        const { content, ok } = await job.answer(text(params, 'tool'), valueAt(params, 'arguments'));
+        const { content, ok } = await job.answer(text(params, 'tool'), valueAt(params, 'arguments'), { run });
         const contentItems = content.map((item) =>
           item.type === 'text' ? { type: 'inputText', text: item.text } : { type: 'inputImage', imageUrl: item.dataUrl }
         );
@@ -162,11 +197,35 @@ export const codexEngine = (command: readonly [string, ...string[]] = ['codex'])
       hear
     });
 
+    const run: EngineSandbox['run'] = async (argv, timeoutMs) => {
+      const processId = randomUUID();
+      commands.add(processId);
+      try {
+        const done = await peer.ask(
+          'command/exec',
+          {
+            command: argv,
+            cwd: home,
+            permissionProfile: pluginName(),
+            processId,
+            timeoutMs,
+            outputBytesCap: OUTPUT_BYTES,
+            env: { CODEX_HOME: null }
+          },
+          timeoutMs + ANSWER_GRACE_MS
+        );
+        return { code: Number(valueAt(done, 'exitCode')), out: text(done, 'stdout'), err: text(done, 'stderr') };
+      } finally {
+        commands.delete(processId);
+      }
+    };
+
     const end = (how: EngineEnd): void => {
       if (isOver) {
         return;
       }
       isOver = true;
+      commands.forEach((processId) => void peer.ask('command/exec/terminate', { processId }).catch(() => undefined));
       finish(peer.close().then(() => how));
     };
 
@@ -176,7 +235,12 @@ export const codexEngine = (command: readonly [string, ...string[]] = ['codex'])
         capabilities: { experimentalApi: true }
       });
       peer.tell('initialized');
-      await checkAccount(peer);
+      const [isNow] = await Promise.all([isCurrent(home), checkAccount(peer)]);
+      if (!isNow) {
+        throw new Error(
+          "this home's rules changed since its Codex config was written; run the upgrade from Codex to bring it up to date"
+        );
+      }
       const threadId = await openThread(peer, home, job);
       if (isOver) {
         return;

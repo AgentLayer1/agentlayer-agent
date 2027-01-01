@@ -130,6 +130,7 @@ export const parseSeen = (raw: string): Seen | null => {
     }),
     folders: strings(field('folders')),
     ...(field('slept') === true ? { slept: true } : {}),
+    ...(field('noWeb') === true ? { noWeb: true } : {}),
     ...(field('off') === true ? { off: true } : {})
   };
 };
@@ -248,8 +249,8 @@ const agreementRun = (agreement: Agreement, state: ResponsibilityState, build: B
 };
 
 // Built before the book's lock and its lens recorded after it, so the notes' lease never waits inside the book's.
-const scoutRun = (now: Date, folders: readonly string[], plugin: string): ScoutShape | null => {
-  const brief = nextBrief(now);
+const scoutRun = (now: Date, seen: Seen | undefined, plugin: string): ScoutShape | null => {
+  const brief = nextBrief(now, !seen?.noWeb);
   if (!brief.prompt) {
     return null;
   }
@@ -261,7 +262,7 @@ const scoutRun = (now: Date, folders: readonly string[], plugin: string): ScoutS
       prompt: brief.prompt,
       policy:
         brief.agent === 'scout'
-          ? builtInPolicy(agent.tools, { privateNames: privateNames(workingFolders(folders), brief.prompt) })
+          ? builtInPolicy(agent.tools, { privateNames: privateNames(workingFolders(seen?.folders ?? []), brief.prompt) })
           : builtInPolicy(agent.tools)
     }
   };
@@ -611,7 +612,7 @@ export const tick = async (seen: Seen | undefined, deps: TickDeps, now: Date = n
     plugin,
     pluginTools: await pluginToolNames(mayStart),
     tasksSection: mayStart ? tasksSection(now, writtenAt, tasks) : '',
-    scout: scouts ? scoutRun(now, seen?.folders ?? [], plugin) : null
+    scout: scouts ? scoutRun(now, seen, plugin) : null
   };
   const fingerprint = seen ? tasksFingerprint(now, sessions, writtenAt, tasks) : null;
   const entries = readInbox({ limit: INBOX_BATCH });

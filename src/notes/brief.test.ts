@@ -3,7 +3,7 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { FILES } from '@/config';
 import { homeBrief, parsePublic, scoutBrief } from './brief';
-import { runNotesCommand } from './command';
+import { nextBrief, runNotesCommand } from './command';
 import { EMPTY_NOTES, readNotes as readNotesForTest, updateNotes, type Note, type NoteLedger } from './ledger';
 import { HOME_LENSES, WEB_LENSES } from './lenses';
 import { pickLens } from './rules';
@@ -176,4 +176,6 @@ test('with no public file only a home lens runs, and with one a web lens gets it
     agent: 'scout',
     prompt: expect.stringContaining('Acme Widgets')
   });
+  expect(nextBrief(NOW).agent).toBe('scout');
+  expect(nextBrief(NOW, false).agent, 'with no way to the web, a home lens takes the turn').toBe('home-lens');
 });

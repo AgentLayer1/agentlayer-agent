@@ -1,3 +1,4 @@
+import { SEARCH_KEYS } from '@/browser/web-search';
 import { FILES, FOLDERS, MCP_PREFIX, PLUGIN_NAME } from '@/config';
 import type { AgentCommand } from '@/hosts/adapters/claude/launcher';
 import { CLAUDE_TOKEN } from '@/shared/env';
@@ -172,7 +173,10 @@ export const PACKS = {
     removable: true,
     parts: (probe) => [
       { label: 'the search tool permission', ok: granted(probe, mcp(['web_search'])) },
-      { label: 'a Perplexity key (PERPLEXITY_API_KEY)', ok: probe.key('PERPLEXITY_API_KEY') }
+      {
+        label: 'a Perplexity key (PERPLEXITY_API_KEY), or a SerpAPI one (SERPAPI_KEY)',
+        ok: SEARCH_KEYS.some((key) => probe.key(key))
+      }
     ],
     grants: mcp(['web_search']),
     secretKeys: ['PERPLEXITY_API_KEY']

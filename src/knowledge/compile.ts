@@ -184,7 +184,8 @@ function buildSessionPrompt(fileName: string, chunkContent: string): string {
 }
 
 async function buildFeedbackPrompt(): Promise<string> {
-  const feedback = await readTextAsync(readable(FILES.FEEDBACK));
+  const isLong = (await stat(FILES.FEEDBACK)).size > KNOWLEDGE.MAX_CHUNK_BYTES;
+  const feedback = isLong ? readByPathNote(FILES.FEEDBACK) : await readTextAsync(readable(FILES.FEEDBACK));
   return renderTemplate(FEEDBACK_TEMPLATE, {
     ...agentVars(),
     memoryIndexPath: FILES.MEMORY,

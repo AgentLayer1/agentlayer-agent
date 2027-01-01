@@ -1,18 +1,42 @@
 import { FOLDERS } from '@/config';
-import type { EngineContent } from '@/hosts/contract';
+import { readMergedSettings } from '@/home/settings-scope';
+import { PERSON_ONLY_SKILLS } from '@/hosts/dialect';
+import type { EngineContent, EngineSandbox, ToolCall } from '@/hosts/contract';
+import { mkdirSync, writeFileSync } from '@/shared/home-files';
+import { stringsOf, valueAt } from '@/shared/json-block';
+import { PLUGIN_SOURCE_ROOT, pluginName } from '@/shared/naming';
 import { pdfText } from '@/shared/pdf-text';
-import { readable } from '@/shared/readable';
-import { isRecord } from '@/shared/json-block';
-import { readFileSync, statSync } from 'node:fs';
-import { extname, resolve } from 'node:path';
+import { isReadable, readable } from '@/shared/readable';
+import { existsSync, readFileSync, statSync } from 'node:fs';
+import { dirname, extname, isAbsolute, join, resolve } from 'node:path';
 import { z } from 'zod';
+
+/** What a tool may use while it runs. */
+export interface HandContext {
+  /** Runs a command in the host's sandbox, under the home's own limits. */
+  readonly sandbox: EngineSandbox;
+  /** How long the run has left. */
+  readonly leftMs: number;
+}
 
 /** A tool the runner carries out itself, in place of one the host would have brought. */
 export interface HandTool {
   readonly description: string;
   readonly inputSchema: z.ZodObject;
-  readonly run: (input: unknown) => Promise<readonly EngineContent[]>;
+  readonly isReadOnly: boolean;
+  /** The call as the home's rules judge it. */
+  readonly asks: (input: unknown) => ToolCall;
+  readonly run: (input: unknown, context: HandContext) => Promise<readonly EngineContent[]>;
 }
+
+const say = (text: string): EngineContent[] => [{ type: 'text', text }];
+
+const field = (input: unknown, name: string): string => {
+  const value = valueAt(input, name);
+  return typeof value === 'string' ? value : '';
+};
+
+const inHome = (path: string): string => resolve(FOLDERS.HOME, path);
 
 const IMAGE_TYPES: Readonly<Record<string, string>> = {
   '.png': 'image/png',
@@ -57,9 +81,11 @@ const readTool: HandTool = {
   description:
     'Reads a file: text as its lines, a PDF as its text, an image as an image. A long one comes in parts; the last line says where to carry on.',
   inputSchema: READ_INPUT,
+  isReadOnly: true,
+  asks: (input) => ({ kind: 'read', path: inHome(field(input, 'file_path')) }),
   run: async (input) => {
     const { file_path, offset = 1, limit = MAX_LINES } = READ_INPUT.parse(input);
-    const path = readable(resolve(FOLDERS.HOME, file_path));
+    const path = readable(inHome(file_path));
     const file = statSync(path);
     if (!file.isFile()) {
       throw new Error(`${file_path} isn't a file.`);
@@ -76,17 +102,227 @@ const readTool: HandTool = {
     if (text.includes('\0')) {
       throw new Error(`${file_path} isn't text.`);
     }
-    return [{ type: 'text', text: pageOf(text, offset, limit) }];
+    return say(pageOf(text, offset, limit));
+  }
+};
+
+const MAX_FOUND = 200;
+const MAX_SCANNED = 20_000;
+const SKIPPED = ['.git', 'node_modules'];
+
+const GLOB_INPUT = z.object({
+  pattern: z.string().describe('A pattern such as `**/*.md`.'),
+  path: z.string().optional().describe('The folder to look in; the home when left out.')
+});
+
+/** The folder a pattern is matched in, and the rest of it: a pattern may itself be a whole path. */
+const globOf = (input: unknown): { folder: string; pattern: string } => {
+  const [pattern, folder] = [field(input, 'pattern'), inHome(field(input, 'path'))];
+  if (!isAbsolute(pattern)) {
+    return { folder, pattern };
+  }
+  const parts = pattern.split('/');
+  const first = parts.findIndex((part) => /[*?[\]{}]/.test(part));
+  const cut = first === -1 ? parts.length - 1 : first;
+  return { folder: parts.slice(0, cut).join('/') || '/', pattern: parts.slice(cut).join('/') };
+};
+
+const changedAt = (path: string): number => statSync(path, { throwIfNoEntry: false })?.mtimeMs ?? 0;
+
+const globTool: HandTool = {
+  description: `Finds files by name, newest first, at most ${MAX_FOUND}. Leaves out .git and node_modules, and any file this home blocks.`,
+  inputSchema: GLOB_INPUT,
+  isReadOnly: true,
+  asks: (input) => ({ kind: 'read', path: globOf(input).folder }),
+  run: async (input) => {
+    GLOB_INPUT.parse(input);
+    const { folder, pattern } = globOf(input);
+    if (pattern.split('/').includes('..')) {
+      throw new Error('A pattern never climbs out of its folder; name the folder in `path`.');
+    }
+    const found: string[] = [];
+    for await (const name of new Bun.Glob(pattern).scan({ cwd: folder, dot: true, onlyFiles: true })) {
+      if (!name.split('/').some((part) => SKIPPED.includes(part))) {
+        found.push(join(folder, name));
+      }
+      if (found.length >= MAX_SCANNED) {
+        break;
+      }
+    }
+    const newest = found
+      .map((path) => ({ path, at: changedAt(path) }))
+      .toSorted((one, other) => other.at - one.at)
+      .slice(0, MAX_FOUND)
+      .map(({ path }) => path)
+      .filter(isReadable);
+    const more = found.length > MAX_FOUND ? [`[${MAX_FOUND} of ${found.length} or more; narrow the pattern.]`] : [];
+    return say([...newest, ...more].join('\n') || 'No files found.');
+  }
+};
+
+const GREP_MS = 60_000;
+const GREP_MODES = ['files_with_matches', 'content', 'count'] as const;
+const GREP_LINES = 250;
+
+const GREP_INPUT = z.object({
+  pattern: z.string().min(1).describe('A POSIX extended regular expression: `[0-9]`, never `\\d`.'),
+  path: z.string().optional().describe('The file or folder to search; the home when left out.'),
+  glob: z.string().optional().describe('Only files whose name matches, such as `*.md`.'),
+  output_mode: z.enum(GREP_MODES).optional().describe('`files_with_matches` when left out.'),
+  '-i': z.boolean().optional().describe('Ignore case.'),
+  '-C': z.number().int().min(0).max(20).optional().describe('Lines around each match, with `content`.'),
+  head_limit: z.number().int().min(1).optional().describe(`How many lines to return; ${GREP_LINES} when left out.`)
+});
+
+const grepTool: HandTool = {
+  description:
+    'Searches the text of files. Leaves out .git, node_modules, and any file this home blocks. Returns the files that match, their matching lines, or a count for each.',
+  inputSchema: GREP_INPUT,
+  isReadOnly: true,
+  asks: (input) => ({ kind: 'read', path: inHome(field(input, 'path')) }),
+  // The sandbox itself keeps a blocked file shut, so a search above one reads the rest and never its text.
+  run: async (input, { sandbox, leftMs }) => {
+    const asked = GREP_INPUT.parse(input);
+    const { pattern, path = '', glob, output_mode: mode = 'files_with_matches', head_limit = GREP_LINES } = asked;
+    const { code, out, err } = await sandbox.run(
+      [
+        'grep',
+        '-rEIs',
+        ...SKIPPED.map((name) => `--exclude-dir=${name}`),
+        ...(glob ? [`--include=${glob.split('/').at(-1) ?? glob}`] : []),
+        ...(asked['-i'] ? ['-i'] : []),
+        ...(mode === 'content' ? ['-n', `-C${asked['-C'] ?? 0}`] : [mode === 'count' ? '-c' : '-l']),
+        '-e',
+        pattern,
+        '--',
+        inHome(path)
+      ],
+      Math.min(GREP_MS, leftMs)
+    );
+    // Above 1 something went wrong, a file it couldn't open included, which `-s` keeps quiet about.
+    if (code > 1 && !out.trim() && err.trim()) {
+      throw new Error(err.trim());
+    }
+    const lines = out.split('\n').filter((line) => line && !(mode === 'count' && line.endsWith(':0')));
+    const more = lines.length > head_limit ? [`[${head_limit} of ${lines.length} lines.]`] : [];
+    return say([...lines.slice(0, head_limit), ...more].join('\n').slice(0, MAX_CHARS) || 'No matches.');
+  }
+};
+
+const WRITE_INPUT = z.object({
+  file_path: z.string().describe('The absolute path of the file.'),
+  content: z.string().describe('The whole of what the file should hold.')
+});
+
+const writeTool: HandTool = {
+  description: 'Writes a file whole, making its folder when there is none. An existing file is replaced.',
+  inputSchema: WRITE_INPUT,
+  isReadOnly: false,
+  asks: (input) => ({ kind: 'write', path: inHome(field(input, 'file_path')) }),
+  run: async (input) => {
+    const { file_path, content } = WRITE_INPUT.parse(input);
+    const path = inHome(file_path);
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, content);
+    return say(`Wrote ${path}.`);
+  }
+};
+
+const EDIT_INPUT = z.object({
+  file_path: z.string().describe('The absolute path of the file.'),
+  old_string: z.string().min(1).describe('The exact text to replace.'),
+  new_string: z.string().describe('What replaces it.'),
+  replace_all: z.boolean().optional().describe('Replace every occurrence; otherwise the text must occur once.')
+});
+
+const editTool: HandTool = {
+  description: 'Replaces exact text in a file. Fails when the text is missing, or occurs more than once.',
+  inputSchema: EDIT_INPUT,
+  isReadOnly: false,
+  asks: (input) => ({ kind: 'write', path: inHome(field(input, 'file_path')) }),
+  run: async (input) => {
+    const { file_path, old_string, new_string, replace_all = false } = EDIT_INPUT.parse(input);
+    const path = readable(inHome(file_path));
+    const parts = readFileSync(path, 'utf-8').split(old_string);
+    if (parts.length === 1) {
+      throw new Error(`That text isn't in ${file_path}. Read it again and copy the text exactly.`);
+    }
+    if (parts.length > 2 && !replace_all) {
+      throw new Error(`That text occurs ${parts.length - 1} times in ${file_path}; give more of what surrounds it.`);
+    }
+    writeFileSync(path, parts.join(new_string));
+    return say(`Edited ${path}.`);
+  }
+};
+
+const BASH_MS = 120_000;
+const BASH_INPUT = z.object({ command: z.string().min(1).describe('One command, as your task allows it.') });
+
+const bashTool: HandTool = {
+  description: 'Runs one shell command in the home, in a sandbox, for at most two minutes.',
+  inputSchema: BASH_INPUT,
+  isReadOnly: false,
+  asks: (input) => ({ kind: 'shell', command: field(input, 'command') }),
+  run: async (input, { sandbox, leftMs }) => {
+    const { command } = BASH_INPUT.parse(input);
+    const { code, out, err } = await sandbox.run(['/bin/sh', '-c', command], Math.min(BASH_MS, leftMs));
+    const text = [out.trimEnd(), err.trimEnd(), ...(code === 0 ? [] : [`[exit ${code}]`])].filter(Boolean).join('\n');
+    const isCut = text.length > MAX_CHARS;
+    return say(`${text.slice(0, MAX_CHARS)}${isCut ? `\n[Cut at ${MAX_CHARS} characters.]` : ''}` || '[no output]');
+  }
+};
+
+const SKILL_INPUT = z.object({
+  skill: z.string().describe("The skill's name."),
+  args: z.string().optional().describe('What to hand it.')
+});
+
+/** Whether a rule of the home's names this skill: `Skill`, `Skill(name)`, or a pattern of it, with or without the plugin. */
+const namesSkill = (rule: string, name: string): boolean => {
+  const [, body] = /^Skill(?:\((.*)\))?$/.exec(rule) ?? [];
+  if (body === undefined) {
+    return rule === 'Skill';
+  }
+  const pattern = new Bun.Glob(body.replace(/:\*$|\s+\*$/, ''));
+  return [name, `${pluginName()}:${name}`].some((spelled) => pattern.match(spelled));
+};
+
+const skillTool: HandTool = {
+  description: "Returns a skill's instructions, for you to follow with the tools you have.",
+  inputSchema: SKILL_INPUT,
+  isReadOnly: true,
+  asks: () => ({ kind: 'other' }),
+  run: async (input) => {
+    const { skill, args = '' } = SKILL_INPUT.parse(input);
+    const name = skill.replace(/^\//, '').replace(new RegExp(`^${pluginName()}:`), '');
+    const permissions = valueAt(readMergedSettings(FOLDERS.HOME).merged, 'permissions');
+    const held = ['deny', 'ask'].flatMap((list) => stringsOf(valueAt(permissions, list)));
+    if (PERSON_ONLY_SKILLS.some((each) => each === name) || held.some((rule) => namesSkill(rule, name))) {
+      throw new Error(`Only the operator starts ${name}.`);
+    }
+    const folder = [join(FOLDERS.HOME, '.claude', 'skills', name), join(PLUGIN_SOURCE_ROOT, 'skills', name)].find(
+      (path) => /^[\w-]+$/.test(name) && existsSync(join(path, 'SKILL.md'))
+    );
+    if (!folder) {
+      throw new Error(`There is no skill named ${skill}.`);
+    }
+    const text = readFileSync(readable(join(folder, 'SKILL.md')), 'utf-8').replaceAll(
+      '${CLAUDE_PLUGIN_ROOT}',
+      PLUGIN_SOURCE_ROOT
+    );
+    return say(
+      [`Base directory for this skill: ${folder}`, text, ...(args ? [`ARGUMENTS: ${args}`] : [])].join('\n\n')
+    );
   }
 };
 
 /** The host's own tools a job may ask for, by the names its instructions use. */
-export const HAND_TOOLS: Readonly<Record<string, HandTool>> = { Read: readTool };
-
-const pathIn = (input: unknown): string => {
-  const path = isRecord(input) ? input.file_path : undefined;
-  return typeof path === 'string' ? path : '';
+export const HAND_TOOLS: Readonly<Record<string, HandTool>> = {
+  Read: readTool,
+  Glob: globTool,
+  Grep: grepTool,
+  Write: writeTool,
+  Edit: editTool,
+  Bash: bashTool,
+  Skill: skillTool
 };
-
-/** The file a call to one of them names, in full. */
-export const fileIn = (input: unknown): string => resolve(FOLDERS.HOME, pathIn(input));

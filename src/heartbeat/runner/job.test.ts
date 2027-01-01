@@ -2,7 +2,7 @@ import { FILES, FOLDERS, MCP_PREFIX } from '@/config';
 import { codexEngine } from '@/hosts/adapters/codex/engine';
 import type { FakeScript } from '../../../test/codex/fake';
 import { codexHost } from '@/hosts/adapters/codex/host';
-import type { EngineJob, HostAdapter } from '@/hosts/contract';
+import type { EngineJob, EngineSandbox, HostAdapter } from '@/hosts/contract';
 import { valueAt } from '@/shared/json-block';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import {
@@ -32,7 +32,12 @@ beforeAll(() => {
   writeFileSync(FILES.SOUL, 'You are Nova, who likes figs.');
   writeFileSync(
     SETTINGS,
-    JSON.stringify({ permissions: { deny: ['Read(./notes/closed.md)'], ask: [`${MCP_PREFIX}capture`] } })
+    JSON.stringify({
+      permissions: {
+        deny: ['Read(./notes/closed.md)', 'Skill(agentlayer:seo)'],
+        ask: [`${MCP_PREFIX}capture`, 'Bash(echo asked)']
+      }
+    })
   );
 });
 afterAll(() => {
@@ -69,6 +74,16 @@ interface Said {
   readonly ok: boolean;
 }
 
+// Runs what it is given as it is: what the real sandbox refuses is Codex's to enforce, and its own check's to prove.
+const ran: (readonly string[])[] = [];
+const sandbox: EngineSandbox = {
+  run: async (command) => {
+    ran.push(command);
+    const { exitCode, stdout, stderr } = Bun.spawnSync([...command], { cwd: FOLDERS.HOME });
+    return { code: exitCode, out: stdout.toString(), err: stderr.toString() };
+  }
+};
+
 /** Starts a run whose engine makes `calls`, and returns what each was told and what the job was given. */
 const play = async (run: Run, calls: [string, object][], deps: Partial<JobDeps> = {}) => {
   const given: EngineJob[] = [];
@@ -81,7 +96,7 @@ const play = async (run: Run, calls: [string, object][], deps: Partial<JobDeps> 
         const ended = calls
           .reduce(async (before, [tool, input]) => {
             await before;
-            const { content, ok } = await job.answer(tool, input);
+            const { content, ok } = await job.answer(tool, input, sandbox);
             said.push({ text: content.map((item) => (item.type === 'text' ? item.text : item.dataUrl)).join(), ok });
           }, Promise.resolve())
           .then(() => ({ reason: 'answer', answer: 'quiet: nothing' }));
@@ -120,6 +135,94 @@ describe('a job on another engine', () => {
     expect(said[0]).toEqual({ text: 'second\n[Lines 2 to 2 of 3. Read on with offset 3.]', ok: true });
     expect(said.slice(1).map(({ ok }) => ok)).toEqual([false, false, false, false]);
     expect(JSON.stringify(said)).not.toContain('a secret');
+  });
+
+  test('finds files by name and by text, and never names one the home blocks', async () => {
+    const { said } = await play(runOf(['Glob', 'Grep']), [
+      ['Glob', { pattern: '**/*.md', path: join(FOLDERS.HOME, 'notes') }],
+      ['Glob', { pattern: join(FOLDERS.HOME, 'notes', '*.md') }],
+      ['Glob', { pattern: '../*.md', path: join(FOLDERS.HOME, 'notes') }],
+      [
+        'Grep',
+        {
+          pattern: 'SEC[a-z]+',
+          path: join(FOLDERS.HOME, 'notes'),
+          glob: '**/op*.md',
+          output_mode: 'content',
+          '-i': true
+        }
+      ],
+      ['Grep', { pattern: 'nothing like it', path: join(FOLDERS.HOME, 'notes') }],
+      ['Grep', { pattern: '--version', path: join(FOLDERS.HOME, 'notes') }]
+    ]);
+    expect(said.slice(0, 2)).toEqual([
+      { text: note('open.md'), ok: true },
+      { text: note('open.md'), ok: true }
+    ]);
+    expect(said[2]?.ok).toBe(false);
+    expect(said[3]).toEqual({ text: `${note('open.md')}:2:second`, ok: true });
+    expect(said.slice(4).map(({ text }) => text)).toEqual(['No matches.', 'No matches.']);
+  });
+
+  test('searches no folder outside the home and its code', async () => {
+    const { said } = await play(runOf(['Glob', 'Grep']), [
+      ['Glob', { pattern: '/etc/*' }],
+      ['Grep', { pattern: 'root', path: '/etc' }]
+    ]);
+    expect(said.map(({ ok }) => ok)).toEqual([false, false]);
+  });
+
+  test('writes and edits only in its own folders, through no link, and never the home’s rules', async () => {
+    const drafts = join(FOLDERS.HOME, 'notes', 'drafts');
+    const draft = join(drafts, 'new', 'one.md');
+    const run = runOf(['Write', 'Edit']);
+    const policy = { ...run.policy, writes: [drafts, join(FOLDERS.HOME, '.claude')] };
+    mkdirSync(drafts, { recursive: true });
+    symlinkSync(ROOT, join(drafts, 'out'));
+    const { said } = await play({ ...run, policy }, [
+      ['Write', { file_path: draft, content: 'a b a' }],
+      ['Edit', { file_path: draft, old_string: 'a', new_string: '$&' }],
+      ['Edit', { file_path: draft, old_string: 'a', new_string: '$&', replace_all: true }],
+      ['Edit', { file_path: draft, old_string: 'zzz', new_string: 'x' }],
+      ['Write', { file_path: note('open.md'), content: 'x' }],
+      ['Write', { file_path: join(drafts, 'out', 'x.md'), content: 'x' }],
+      ['Write', { file_path: SETTINGS, content: '{}' }]
+    ]);
+    expect(said.map(({ ok }) => ok)).toEqual([true, false, true, false, false, false, false]);
+    expect(readFileSync(draft, 'utf-8')).toBe('$& b $&');
+    expect(existsSync(join(ROOT, 'x.md'))).toBe(false);
+    expect(readFileSync(SETTINGS, 'utf-8')).toContain('closed.md');
+    rmSync(drafts, { recursive: true, force: true });
+  });
+
+  test('runs only the commands its agreement names, one at a time, and answers yes to those the home asks about', async () => {
+    const run = runOf(['Bash']);
+    const policy = { ...run.policy, shell: 'declared' as const, commands: ['echo', 'cat', 'false'] };
+    ran.length = 0;
+    const { said } = await play({ ...run, policy }, [
+      ['Bash', { command: 'echo hi' }],
+      ['Bash', { command: 'echo hi; echo there' }],
+      ['Bash', { command: 'ls' }],
+      ['Bash', { command: `cat ${note('closed.md')}` }],
+      ['Bash', { command: 'echo asked' }],
+      ['Bash', { command: 'false' }]
+    ]);
+    expect(said.map(({ ok }) => ok)).toEqual([true, false, false, false, true, true]);
+    expect(said[0]?.text).toBe('hi');
+    expect(said[5]?.text).toBe('[exit 1]');
+    expect(ran.map((command) => command.at(-1))).toEqual(['echo hi', 'echo asked', 'false']);
+  });
+
+  test('gets a skill’s text, except one only the operator starts or the home holds back', async () => {
+    const { said } = await play(runOf(['Skill']), [
+      ['Skill', { skill: 'agentlayer:briefing', args: 'morning' }],
+      ['Skill', { skill: '/agentlayer:release' }],
+      ['Skill', { skill: 'seo' }],
+      ['Skill', { skill: '../init' }]
+    ]);
+    expect(said.map(({ ok }) => ok)).toEqual([true, false, false, false]);
+    expect(said[0]?.text).toContain('ARGUMENTS: morning');
+    expect(said[0]?.text).not.toContain('${CLAUDE_PLUGIN_ROOT}');
   });
 
   test('is refused what isn’t its own, what the home asks about, and another job’s name on a card', async () => {
@@ -180,7 +283,10 @@ test('with the plugin’s real server, a job lists the tasks and reads one file'
     end: { status: 'completed', text: 'quiet: read both' }
   };
   const fake = resolve(import.meta.dir, '../../../test/codex/fake.ts');
-  const host = { ...codexHost, engine: codexEngine([process.execPath, fake, JSON.stringify(script), heardAt]) };
+  const host = {
+    ...codexHost,
+    engine: codexEngine([process.execPath, fake, JSON.stringify(script), heardAt], async () => true)
+  };
   const { ended } = startJob(runOf([own('task_query'), 'Read']), { host, holds: () => true, now: Date.now });
   expect(await ended).toEqual({ reason: 'answer', answer: 'quiet: read both' });
   expect(existsSync(heardAt)).toBe(true);

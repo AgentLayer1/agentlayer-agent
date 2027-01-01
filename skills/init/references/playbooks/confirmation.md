@@ -68,7 +68,7 @@ Blank line, then the **Next** heading (same style as Ready), then the relaunch p
 > **Fill any secret/env values.** Two files, by sensitivity:
 > - **Secrets → `<HOME_DIR>/.state/secrets/.env`** (0600, deny-gated, gitignored; the agent loads it into the environment at boot). If you ticked SEO / Search / Database at Step 8, the walk created this file — add the lines you need (it's deny-gated, so you fill it yourself):
 >   - `PERPLEXITY_API_KEY` — Search pack: search works without it through the built-in web search; the key adds dated results with snippets and recency and country filters (sign up at https://perplexity.ai/settings/api)
->   - `SERPAPI_KEY` — SEO pack (https://serpapi.com)
+>   - `SERPAPI_KEY` — SEO pack (https://serpapi.com); also searches the web when there is no Perplexity key
 >   - `OPENPAGERANK_API_KEY` — SEO pack (https://openpagerank.com)
 >   - `AGENT_DB_<NAME>` — Database pack: one Postgres connection string per line
 >   - `GITHUB_TOKEN_<OWNER>` — GitHub pack: one fine-grained, read-only PAT per repo owner (PRs·Issues·Metadata·Actions·Contents — NOT Workflows; there is no Checks permission for PATs), named for the owner (`my-org` → `GITHUB_TOKEN_MY_ORG`); `GITHUB_TOKEN` covers any owner without its own. Needs the `gh` CLI on PATH (`brew install gh`).

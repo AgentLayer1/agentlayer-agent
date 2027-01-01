@@ -48,9 +48,9 @@ export interface NotesBrief {
   readonly prompt: string;
 }
 
-const briefFrom = (ledger: NoteLedger, now: Date): NotesBrief => {
+const briefFrom = (ledger: NoteLedger, now: Date, hasWeb = true): NotesBrief => {
   const known = readPublic();
-  const lens = pickLens(lensRecord(ledger), known && canScout(known.facts) ? LENS_KEYS : HOME_LENS_KEYS);
+  const lens = pickLens(lensRecord(ledger), hasWeb && known && canScout(known.facts) ? LENS_KEYS : HOME_LENS_KEYS);
   const web = webLensOf(lens);
   const home = homeLensOf(lens);
   const prompt = web && known ? scoutBrief(known.facts, web, ledger, now) : home ? homeBrief(home, ledger, now, rulesFile()) : '';
@@ -61,9 +61,9 @@ const withLensRun = (ledger: NoteLedger, lens: string, now: Date): NoteLedger =>
 
 /**
  * The next scouting run's brief, as `handOutBrief` gives it, without recording its lens: for a caller holding another
- * lock, which records it with `recordLens` once that lock is released.
+ * lock, which records it with `recordLens` once that lock is released. Without the web, only a home lens takes its turn.
  */
-export const nextBrief = (now: Date): NotesBrief => briefFrom(readNotes(), now);
+export const nextBrief = (now: Date, hasWeb = true): NotesBrief => briefFrom(readNotes(), now, hasWeb);
 
 /** Records `lens` as run at `now`, so the next brief picks another. */
 export const recordLens = (lens: string, now: Date): void =>

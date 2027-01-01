@@ -3,7 +3,10 @@ import { workRootsOf } from '@/home/work-roots';
 import { readMergedSettings } from '@/home/settings-scope';
 import { readRunner, readView } from '@/heartbeat/view';
 import type { EngineRun, HostAdapter } from '@/hosts/contract';
+import { pageReaderInstalled } from '@/browser/deps';
+import { SEARCH_KEYS } from '@/browser/web-search';
 import { agentDisplayName } from '@/shared/agent-name';
+import { isDeclared } from '@/shared/env';
 import { log as baseLog } from '@/shared/log';
 import { bunFlags, CLI_PATH, PLUGIN_SOURCE_ROOT } from '@/shared/naming';
 import { readdirSync, readFileSync } from 'node:fs';
@@ -25,6 +28,7 @@ export interface Seen {
   readonly ended: readonly Ended[];
   readonly folders: readonly string[];
   readonly slept?: true;
+  readonly noWeb?: true;
   readonly off?: true;
 }
 
@@ -84,6 +88,9 @@ const foldersHere = (): string[] => [
   FOLDERS.HOME,
   ...workRootsOf(FOLDERS.HOME, readMergedSettings(FOLDERS.HOME).merged)
 ];
+
+// Codex's own search isn't there for a job like this, so it searches with the plugin's, which needs a key.
+const hasWeb = (): boolean => SEARCH_KEYS.some(isDeclared) && pageReaderInstalled();
 
 export const STAY = { on: 'on', lost: 'lost', updated: 'updated' } as const;
 export type Stay = (typeof STAY)[keyof typeof STAY];
@@ -167,6 +174,7 @@ export const openRunner = ({
       ended: sent,
       folders: foldersHere(),
       ...(slept ? { slept: true } : {}),
+      ...(hasWeb() ? {} : { noWeb: true }),
       ...(isOff ? { off: true } : {})
     }).catch((error: unknown) => {
       log.warn(`the tick failed: ${messageOf(error)}`);

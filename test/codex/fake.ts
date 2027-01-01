@@ -14,6 +14,8 @@ export interface FakeScript {
   readonly sources?: readonly string[];
   /** The tools the model calls, one after another. */
   readonly calls?: readonly { readonly tool: string; readonly arguments?: object }[];
+  /** What a sandboxed command answers; absent for one that never ends. */
+  readonly command?: { readonly exitCode: number; readonly stdout: string };
   /** How the turn ends once every call is answered; absent for a turn that never does. */
   readonly end?: { readonly status: string; readonly text?: string; readonly error?: string } | 'crash';
 }
@@ -28,6 +30,7 @@ if (import.meta.main) {
     isolated = true,
     sources = [],
     calls = [],
+    command,
     end
   }: FakeScript = JSON.parse(script ?? '{}');
   const say = (message: object): void => void process.stdout.write(`${JSON.stringify(message)}\n`);
@@ -76,6 +79,12 @@ if (import.meta.main) {
     note(message);
     if (typeof message.method !== 'string') {
       call(Number(String(message.id).split('-')[1]) + 1);
+      return;
+    }
+    if (message.method === 'command/exec') {
+      if (command) {
+        say({ id: message.id, result: { stderr: '', ...command } });
+      }
       return;
     }
     if (message.id !== undefined) {

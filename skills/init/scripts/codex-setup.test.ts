@@ -69,6 +69,26 @@ describe('the sites commands may reach', () => {
   });
 });
 
+test('--check says whether the config holds the limits the rules ask for now, and writes nothing', () => {
+  const home = scratch();
+  const settings = (rules: object): void => {
+    mkdirSync(join(home, '.claude'), { recursive: true });
+    writeFileSync(join(home, '.claude', 'settings.json'), JSON.stringify(rules));
+  };
+  const check = (): unknown => run('--home', home, '--check').json;
+  settings({ permissions: { deny: ['Read(./private/**)'] } });
+  expect(check()).toEqual({ isCurrent: false });
+  expect(existsSync(join(home, '.codex'))).toBe(false);
+  run('--home', home, '--write');
+  expect(check()).toEqual({ isCurrent: true });
+  settings({ permissions: { deny: ['Read(./private/**)'], allow: ['Bash(ls)'] } });
+  expect(check(), 'an allow changes no limit').toEqual({ isCurrent: true });
+  settings({ permissions: { deny: ['Read(./private/**)', 'Read(./more.md)'] } });
+  expect(check()).toEqual({ isCurrent: false });
+  settings({ permissions: { deny: ['Read(./private/**)'] }, sandbox: { network: { allowedDomains: ['acme.example'] } } });
+  expect(check()).toEqual({ isCurrent: false });
+});
+
 describe('codex-setup hooks', () => {
   test('prints the SessionStart context entry with the cap lifted plus the SessionEnd capture, pinned to the home and plugin', () => {
     const { code, json } = run('--home', HOME, '--plugin-root', PLUGIN);
