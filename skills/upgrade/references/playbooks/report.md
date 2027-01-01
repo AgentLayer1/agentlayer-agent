@@ -22,6 +22,7 @@ and the banner and the heartbeat remind them. One concise summary:
   there are none
 - each `restore` line, from the baseline and from the Codex wiring, in a fenced block, with one sentence: run
   it in your own terminal if this home won't open, before changing anything else in it
+- each host Step 0c kept as `absent`, in one line: this home is still set up for it, and everything works without it
 - **Codex hooks re-trust, whenever the regeneration reported `changed: true`:** "Run
   `/hooks` in your next Codex session from this home and trust every agent entry (the report's `entries`);
   until then Codex starts without the agent's context and captures nothing." Verbatim, every time.

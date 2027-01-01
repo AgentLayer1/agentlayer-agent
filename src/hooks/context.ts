@@ -27,7 +27,7 @@ import { followMove, historyStatus, restorePointer } from '@/home/history';
 import type { HostAdapter, SkillCommand } from '@/hosts/contract';
 import { DEFAULT_HOST, HOSTS } from '@/hosts/registry';
 import { writable } from '@/shared/home-files';
-import { checkHosts, hostIssues, requiredHosts } from '@/upgrade/hosts';
+import { checkHosts, outdatedHosts, requiredHosts } from '@/upgrade/hosts';
 import type { Notice, NoticeFact, NoticeLevel } from '@/notices/notices';
 import { collectNotices } from '@/notices/notices';
 import { agentColors, agentDisplayName, agentEmoji } from '@/shared/agent-name';
@@ -42,7 +42,8 @@ import { importedStack, injectedStack, isOverBudget, type Stack } from '@/shared
 import { isReadable, readable } from '@/shared/readable';
 import { livePins } from '@/status/surfaces';
 import { statusLineDrift } from '@/statusline/setting';
-import { getUpgradeStatus, readMigratedFrom } from '@/upgrade/version';
+import { getUpgradeStatus } from '@/upgrade/status';
+import { readMigratedFrom } from '@/upgrade/version';
 import { execSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { basename, relative, resolve, sep } from 'node:path';
@@ -631,7 +632,7 @@ async function gatherContext(restoredHistory = false, host: HostAdapter = DEFAUL
     ]);
   }
 
-  const hosts = hostIssues(checkHosts(inPlay));
+  const hosts = outdatedHosts(checkHosts(inPlay));
   if (hosts.length > 0) {
     warn('host versions', 'update the host', [
       '## ⚠️ Host versions',

@@ -13,7 +13,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { installOf } from './install';
-import { codexMarketplaceOf, copiedFrom, pluginCopyOf, refreshPluginCopy } from './plugin-copy';
+import { codexMarketplaceOf, copiedFrom, fetchedSince, pluginCopyOf, refreshPluginCopy } from './plugin-copy';
 
 let root = '';
 beforeEach(() => {
@@ -115,4 +115,20 @@ test('a home running from the copy is brought up to date as Codex’s marketplac
   };
   expect(installOf({ ...facts, root: '/copy' })).toEqual({ kind: 'codex', marketplace: 'acme' });
   expect(installOf({ ...facts, root: '/other' })).toEqual({ kind: 'unknown' });
+});
+
+test('a version Codex fetched since waits for the upgrade, whichever folder the home runs from decides if it counts', async () => {
+  const cache = join(codexDir(), 'plugins', 'cache');
+  const waiting = (from = pluginCopyOf(root)) => fetchedSince(from, cache, root)?.version;
+  const old = cached('1.9.0');
+  expect(waiting(old), 'no copy yet').toBeUndefined();
+  await refresh(old);
+  expect(waiting(), 'the same version').toBeUndefined();
+  cached('1.10.0');
+  cached('1.9.1');
+  cached('2.0.0', 'another');
+  expect(waiting()).toBe('1.10.0');
+  expect(waiting(join(root, 'clone')), 'a clone').toBeUndefined();
+  await refresh(join(cache, 'acme', 'agentlayer', '1.10.0'));
+  expect(waiting(), 'after the upgrade').toBeUndefined();
 });

@@ -86,15 +86,15 @@ export const checkHosts = (required: ReadonlySet<ToolName>, run: VersionRunner =
       update: floor.update
     };
   });
-  return { ok: hosts.every((host) => host.state === 'ok' || !host.required), hosts };
+  // A host the home once ran in may be gone from this computer, which stops nothing in the one that is here.
+  return { ok: hosts.every((host) => host.state !== 'outdated' || !host.required), hosts };
 };
 
-/** One line per host that needs the operator: outdated anywhere, absent where required. */
-export const hostIssues = (report: HostReport): string[] =>
+/** One line per host here that is too old for the plugin. */
+export const outdatedHosts = (report: HostReport): string[] =>
   report.hosts
-    .filter((host) => host.state === 'outdated' || (host.state === 'absent' && host.required))
-    .map((host) =>
-      host.state === 'absent'
-        ? `${binaryOf(host.name)} is not on PATH, and this home is wired for it`
-        : `${binaryOf(host.name)} ${host.installed} is below the plugin's floor ${host.floor} (${host.why}) — run \`${host.update}\` and relaunch`
+    .filter((host) => host.state === 'outdated')
+    .map(
+      (host) =>
+        `${binaryOf(host.name)} ${host.installed} is below the plugin's floor ${host.floor} (${host.why}) — run \`${host.update}\` and relaunch`
     );

@@ -3,7 +3,7 @@ import { getStatus } from '@/knowledge/compile';
 import { readCadence } from '@/shared/cadence';
 import { daysBetween, todayDate } from '@/shared/date';
 import { countOf } from '@/shared/utils';
-import { getUpgradeStatus } from '@/upgrade/version';
+import { getUpgradeStatus } from '@/upgrade/status';
 import type { NoticeLedger } from './ledger';
 import { readLedger } from './ledger';
 
@@ -90,7 +90,7 @@ const upgradeNotice: NoticeSource = async () => {
     level: upgradeLevel(status.releasesBehind),
     title: 'Upgrade ready',
     facts: [
-      { text: `${status.baseline} → ${status.installed}`, tone: 'accent' },
+      { text: `${status.baseline} → ${status.target}`, tone: 'accent' },
       { text: `${countOf(status.releasesBehind, 'release')} behind` }
     ]
   };

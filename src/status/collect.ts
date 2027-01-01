@@ -31,7 +31,8 @@ import { locateSession } from '@/hosts/sessions';
 import { EXTRACTORS } from '@/hosts/transcripts';
 import { listInboxFiles } from '@/knowledge/utils';
 import { readLedger } from '@/notices/ledger';
-import { type ChangelogEntry, getUpgradeStatus, parseChangelog, type UpgradeState } from '@/upgrade/version';
+import { getUpgradeStatus, type UpgradeState } from '@/upgrade/status';
+import { type ChangelogEntry, parseChangelog } from '@/upgrade/version';
 import { readCadence } from '@/shared/cadence';
 import { nowISO, nowTime, todayDate } from '@/shared/date';
 import { agentColors, agentDisplayName, agentEmoji } from '@/shared/agent-name';
@@ -385,6 +386,8 @@ export interface StatusSnapshot {
     /** HOME template baseline from <data-dir>/version.json; null on a pre-feature
      *  or uninitialized home. */
     baselineVersion: string | null;
+    /** The version an upgrade brings the home to. */
+    upgradeTarget: string;
     /** Local upgrade signal: `current` | `pending` | `onboard`. See version.ts. */
     upgradeState: UpgradeState;
     /** Released versions in `(baseline, installed]` per the CHANGELOG. */
@@ -1403,6 +1406,7 @@ const collectRuntime = (): StatusSnapshot['runtime'] => {
     generatedAt: nowISO(now),
     lastSync: readCadence().sync ?? '',
     baselineVersion: upgrade.baseline,
+    upgradeTarget: upgrade.target,
     upgradeState: upgrade.state,
     releasesBehind: upgrade.releasesBehind,
     history: runtimeHistory()

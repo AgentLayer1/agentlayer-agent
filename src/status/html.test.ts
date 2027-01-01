@@ -80,6 +80,7 @@ const makeSnapshot = (overrides: Partial<StatusSnapshot> = {}): StatusSnapshot =
     generatedAt: '2026-06-11T10:00:00+08:00',
     lastSync: '2026-06-11T09:30:00+08:00',
     baselineVersion: '0.1.4',
+    upgradeTarget: '0.1.4',
     upgradeState: 'current',
     releasesBehind: 0,
     history: { state: 'off', gitDir: null, lastCommit: null }

@@ -1998,13 +1998,13 @@ const upgradeSeverityClass = (severity: string): string =>
 /** System → Changelog tab: every release from CHANGELOG.md, each with its
  *  Added/Changed/Fixed notes and its machine-actionable Upgrade block. */
 const renderChangelog = (snap: StatusSnapshot): string => {
-  const { upgradeState, releasesBehind, baselineVersion, version, pluginName } = snap.runtime;
+  const { upgradeState, releasesBehind, baselineVersion, upgradeTarget, version, pluginName } = snap.runtime;
   if (!snap.changelog.length) {
     return hint(`No CHANGELOG.md found in the plugin yet. Cut one with /${pluginName}:release.`);
   }
   const banner =
     upgradeState === 'pending'
-      ? `<div class="cl-banner pending">⬆ ${releasesBehind} release${releasesBehind === 1 ? '' : 's'} of HOME changes pending — home baseline v${esc(baselineVersion ?? '?')}, installed v${esc(version)}. Run <code>/${esc(snap.runtime.pluginName)}:upgrade</code>.</div>`
+      ? `<div class="cl-banner pending">⬆ ${releasesBehind} release${releasesBehind === 1 ? '' : 's'} of HOME changes pending — home baseline v${esc(baselineVersion ?? '?')}, plugin v${esc(upgradeTarget)}. Run <code>/${esc(snap.runtime.pluginName)}:upgrade</code>.</div>`
       : upgradeState === 'onboard'
         ? `<div class="cl-banner pending">⬆ This home predates update tracking. Run <code>/${esc(snap.runtime.pluginName)}:upgrade</code> to record your baseline.</div>`
         : `<div class="cl-banner ok">✓ Up to date — home baseline matches installed v${esc(version)}.</div>`;
@@ -2215,14 +2215,14 @@ const healthBadge = (snap: StatusSnapshot): string => {
  *  version.ts. Hidden when current; amber when HOME migrations are pending or an
  *  established home hasn't started tracking. Click expands the how-to + command. */
 const upgradeBadge = (snap: StatusSnapshot): string => {
-  const { upgradeState, releasesBehind, baselineVersion, version, pluginName } = snap.runtime;
+  const { upgradeState, releasesBehind, baselineVersion, upgradeTarget, pluginName } = snap.runtime;
   if (upgradeState === 'current') return '';
   const cmd = `/${pluginName}:upgrade`;
   const wrap = (title: string, msg: string, mini: string): string =>
     `<details class="stale-wrap" title="${esc(title)}"><summary class="badge upgrade"><span class="pulse"></span><span class="sb-badge-msg">${esc(msg)}</span></summary><div class="stale-mini upg-mini">${mini}</div></details>`;
   if (upgradeState === 'pending') {
     const mini = [
-      `<div class="mini-row"><span class="mini-lab">installed</span><span class="mini-val">v${esc(version)}</span></div>`,
+      `<div class="mini-row"><span class="mini-lab">plugin</span><span class="mini-val">v${esc(upgradeTarget)}</span></div>`,
       `<div class="mini-row"><span class="mini-lab">home baseline</span><span class="mini-val bad">v${esc(baselineVersion ?? '?')}</span></div>`,
       `<div class="mini-how">${releasesBehind} release${releasesBehind === 1 ? '' : 's'} of HOME changes pending. Apply:</div>`,
       `<code class="mini-cmd">${esc(cmd)}</code>`

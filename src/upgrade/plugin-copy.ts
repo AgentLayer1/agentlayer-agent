@@ -9,6 +9,7 @@ import { cpSync, mkdirSync, renameSync, rmSync } from '@/shared/home-files';
 import { valueAt } from '@/shared/json-block';
 import { pluginName } from '@/shared/naming';
 import { existingTarget, isInside } from '@/shared/paths';
+import { listDirs } from '@/shared/text';
 import { withLease } from '@/shared/update-json';
 import { writeJsonAtomic } from '@/shared/utils';
 import { randomUUID } from 'node:crypto';
@@ -16,6 +17,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, relative, sep } from 'node:path';
 import { installDeps, type InstallResult } from './deps';
+import { compareSemver } from './version';
 
 const MANIFEST = join('.claude-plugin', 'plugin.json');
 const NOT_COPIED = ['.git', 'node_modules'];
@@ -48,6 +50,26 @@ export const codexMarketplaceOf = (root: string, codexDir: string): string | und
   const [at, cache] = [existingTarget(root), existingTarget(join(codexDir, 'plugins', 'cache'))];
   const [marketplace, plugin, version, ...rest] = isInside(at, cache) ? relative(cache, at).split(sep) : [];
   return marketplace && plugin === pluginName() && version && rest.length === 0 ? marketplace : undefined;
+};
+
+/**
+ * What Codex has fetched since `root`, when that is the copy: it updates the plugin by itself, and every home stays on the
+ * copy until an upgrade. Undefined when nothing newer waits, and for a plugin that runs from anywhere else.
+ */
+export const fetchedSince = (
+  root: string,
+  cache: string,
+  userHome: string = homedir()
+): { readonly version: string; readonly dir: string } | undefined => {
+  const marketplace = copiedFrom(userHome);
+  if (!marketplace || existingTarget(root) !== existingTarget(pluginCopyOf(userHome))) {
+    return undefined;
+  }
+  const folder = join(cache, marketplace, pluginName());
+  return listDirs(folder)
+    .map((name) => ({ dir: join(folder, name), version: textIn(join(folder, name, MANIFEST), 'version') }))
+    .filter(({ version }) => compareSemver(version, textIn(join(root, MANIFEST), 'version')) > 0)
+    .toSorted((first, second) => compareSemver(second.version, first.version))[0];
 };
 
 const localSource = (codexDir: string, marketplace: string): string | undefined => {

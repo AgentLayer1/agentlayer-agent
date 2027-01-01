@@ -1,6 +1,13 @@
 import { antigravityHost } from '@/hosts/adapters/antigravity/host';
 import { pluginName } from '@/shared/naming';
-import { HOST_FLOORS, checkHosts, hostIssues, parseHostVersion, requiredHosts, type ToolName } from '@/upgrade/hosts';
+import {
+  HOST_FLOORS,
+  checkHosts,
+  outdatedHosts,
+  parseHostVersion,
+  requiredHosts,
+  type ToolName
+} from '@/upgrade/hosts';
 import { describe, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -21,16 +28,14 @@ describe('hosts', () => {
   test('an outdated required host fails the report and names the update', () => {
     const report = checkHosts(new Set(['claude']), runner({ claude: '2.1.200 (Claude Code)' }));
     expect(report.ok).toBe(false);
-    expect(hostIssues(report)).toEqual([expect.stringContaining("claude 2.1.200 is below the plugin's floor")]);
+    expect(outdatedHosts(report)).toEqual([expect.stringContaining("claude 2.1.200 is below the plugin's floor")]);
   });
 
-  test('an absent codex passes when optional and fails when required', () => {
-    const versions = runner({ claude: `${aboveFloor('claude')} (Claude Code)` });
-    expect(checkHosts(new Set(['claude']), versions).ok).toBe(true);
-    expect(hostIssues(checkHosts(new Set(['claude']), versions))).toEqual([]);
-    const required = checkHosts(new Set(['claude', 'codex']), versions);
-    expect(required.ok).toBe(false);
-    expect(hostIssues(required)).toEqual(['codex is not on PATH, and this home is wired for it']);
+  test('a host that is not installed stops nothing, even one the home is wired for', () => {
+    const report = checkHosts(new Set(['claude', 'codex']), runner({ codex: `codex-cli ${aboveFloor('codex')}` }));
+    expect(report.ok).toBe(true);
+    expect(outdatedHosts(report)).toEqual([]);
+    expect(report.hosts.find((host) => host.name === 'claude')).toMatchObject({ required: true, state: 'absent' });
   });
 
   test('an outdated optional host keeps ok but still surfaces as an issue', () => {
@@ -39,7 +44,7 @@ describe('hosts', () => {
       runner({ claude: `${aboveFloor('claude')} (Claude Code)`, codex: 'codex-cli 0.150.0' })
     );
     expect(report.ok).toBe(true);
-    expect(hostIssues(report)).toHaveLength(1);
+    expect(outdatedHosts(report)).toHaveLength(1);
   });
 
   test('a prerelease above the floor passes', () => {
@@ -56,8 +61,8 @@ describe('hosts', () => {
       runner({ claude: `${aboveFloor('claude')} (Claude Code)`, bun: '1.3.11' })
     );
     expect(report.ok).toBe(false);
-    expect(hostIssues(report)).toEqual([expect.stringContaining("bun 1.3.11 is below the plugin's floor")]);
-    expect(hostIssues(report)[0]).toContain('`bun upgrade`');
+    expect(outdatedHosts(report)).toEqual([expect.stringContaining("bun 1.3.11 is below the plugin's floor")]);
+    expect(outdatedHosts(report)[0]).toContain('`bun upgrade`');
   });
 
   test('a host is required for a home wired for it or when the caller says so', () => {

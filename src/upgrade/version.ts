@@ -1,6 +1,5 @@
 /**
- * Version + upgrade-state logic, shared by the SessionStart banner (context.ts)
- * and the dashboard (status/collect.ts).
+ * Versions and the CHANGELOG. What they say about this home is in status.ts.
  *
  * The HOME records which template version it's on in `<HOME>/<data-dir>/version.json`
  * (written by `/init` for fresh homes, by `/agentlayer:upgrade` thereafter).
@@ -9,7 +8,7 @@
  * CHANGELOG.md at the plugin root is the human + machine contract describing what
  * each release's upgrade entails.
  */
-import { FILES, FOLDERS, PLUGIN_VERSION, isInitialized } from '@/config';
+import { FILES, FOLDERS } from '@/config';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
@@ -38,18 +37,6 @@ export interface ChangelogEntry {
   upgrade: UpgradeAction[];
   /** Raw text of the `### Upgrade` block, for verbatim display + the skill. */
   upgradeRaw: string;
-}
-
-export type UpgradeState = 'current' | 'pending' | 'onboard';
-
-export interface UpgradeStatus {
-  state: UpgradeState;
-  /** HOME template baseline, or null when no version.json exists. */
-  baseline: string | null;
-  /** Installed plugin version (plugin.json). */
-  installed: string;
-  /** Released versions in `(baseline, installed]` per the CHANGELOG. */
-  releasesBehind: number;
 }
 
 const SEMVER_RE = /^\s*v?(\d+)\.(\d+)(?:\.(\d+))?/;
@@ -192,26 +179,6 @@ export const parseChangelogText = (raw: string): ChangelogEntry[] => {
 
   for (const entry of entries) entry.upgradeRaw = entry.upgradeRaw.trim();
   return entries;
-};
-
-/**
- * Local, zero-network upgrade signal.
- * - `current`  — baseline == installed (or a fresh home not yet `/init`-ed).
- * - `pending`  — baseline < installed; HOME migrations from the CHANGELOG await.
- * - `onboard`  — an established home (this agent's data dir present) with no version.json yet;
- *                run `/agentlayer:upgrade` once to start tracking.
- */
-export const getUpgradeStatus = (): UpgradeStatus => {
-  const installed = PLUGIN_VERSION;
-  const baseline = readHomeBaseline();
-
-  if (baseline === null) {
-    return { state: isInitialized() ? 'onboard' : 'current', baseline: null, installed, releasesBehind: 0 };
-  }
-  if (compareSemver(baseline, installed) >= 0) {
-    return { state: 'current', baseline, installed, releasesBehind: 0 };
-  }
-  return { state: 'pending', baseline, installed, releasesBehind: releasesBetween(parseChangelog(), baseline, installed) };
 };
 
 /** Releases after `baseline` up to `installed`; at least one, since the two versions differ. */

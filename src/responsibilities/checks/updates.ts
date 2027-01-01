@@ -2,7 +2,8 @@ import { FOLDERS, PLUGIN_VERSION } from '@/config';
 import type { ProposalInput } from '@/proposals/rules';
 import { pluginName } from '@/shared/naming';
 import { installNow, latestRelease, upstreamOf, type Install } from '@/upgrade/install';
-import { compareSemver, getUpgradeStatus } from '@/upgrade/version';
+import { getUpgradeStatus } from '@/upgrade/status';
+import { compareSemver } from '@/upgrade/version';
 import type { CheckResult } from './run';
 
 const UPGRADE = `/${pluginName()}:upgrade`;
@@ -58,9 +59,9 @@ export const releaseCard = (install: Install, latest: string): ProposalInput => 
   ].join('\n\n')
 });
 
-const upgradeCard = (installed: string): ProposalInput => ({
-  source: `upgrade:v${installed}`,
-  title: `Upgrade this home to v${installed}`,
+const upgradeCard = (target: string): ProposalInput => ({
+  source: `upgrade:v${target}`,
+  title: `Upgrade this home to v${target}`,
   trigger: 'The plugin is newer than this home',
   quote: '',
   detail:
@@ -82,18 +83,19 @@ export const checkUpdates = async (): Promise<CheckResult> => {
   if (latest === undefined) {
     return { note: "couldn't reach GitHub to see the latest release", post: [], looked: false };
   }
-  if (upstream && latest && compareSemver(latest, PLUGIN_VERSION) > 0) {
+  const status = getUpgradeStatus();
+  // One Codex has already fetched needs the upgrade alone.
+  if (upstream && latest && compareSemver(latest, status.target) > 0) {
     return {
       note: `v${latest} is out; this home runs v${PLUGIN_VERSION}`,
       post: [releaseCard(await installNow(upstream), latest)],
       looked: true
     };
   }
-  const status = getUpgradeStatus();
   if (status.state === 'pending') {
     return {
-      note: `the plugin is v${status.installed}, this home ${status.baseline ?? 'untracked'}`,
-      post: [upgradeCard(status.installed)],
+      note: `the plugin is v${status.target}, this home ${status.baseline ?? 'untracked'}`,
+      post: [upgradeCard(status.target)],
       looked: true
     };
   }

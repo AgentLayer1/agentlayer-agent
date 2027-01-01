@@ -143,8 +143,8 @@ with an `### Upgrade` block (format documented at the top of the CHANGELOG).
   session's MCP server kept running: skills and hooks already read the new files, but
   `run_upgrade` and every other tool are still the old process. In that state a
   `script:` action comes back `found: false` from a server that has no such script, and
-  the skill would read that as "already applied". Tell the user to restart Claude Code
-  and re-run this; **stop**. (A server that returns no `version` field predates this
+  the skill would read that as "already applied". Tell the user to quit, start a new
+  session from the home and re-run this; **stop**. (A server that returns no `version` field predates this
   check — proceed.)
 - **No CHANGELOG / no entries** → the installed plugin predates release tracking.
   Tell the user there's nothing to apply; stop.
@@ -170,7 +170,7 @@ with an `### Upgrade` block (format documented at the top of the CHANGELOG).
   **Refreshing a cache install** below, then have the user restart and re-run this.
   Stop — unless they'd rather land the older baseline now and upgrade again after.
 
-  **Refreshing a cache install:** try it for the user first — probe whether the CLI
+  **Refreshing a cache install** (Claude Code's; Codex's was brought current in Step 0): try it for the user first — probe whether the CLI
   exposes plugin management (`claude plugin --help`); if it does, run
   `claude plugin marketplace update <marketplace>` then
   `claude plugin update agentlayer@<marketplace>`. If the subcommand doesn't exist,

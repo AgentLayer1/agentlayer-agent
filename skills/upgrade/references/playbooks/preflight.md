@@ -50,10 +50,11 @@ bun "$PLUGIN_ROOT/src/cli.ts" hosts            # add --codex when this session r
 ```
 
 It prints `{ ok, hosts: [{ name, required, installed, floor, state, update }] }` and exits 1 when
-a required host is below its floor. Claude Code and bun are always required; Codex for a home
-wired for it (`.codex/hooks.json`) or a Codex session (`--codex`); Antigravity (`agy`) when the user's
-`~/.gemini/config/plugins.json` loads this checkout; an absent optional host is fine.
-`ok: true` → continue. Otherwise print each `outdated` or required-`absent` host on its own line
+a required host is below its floor. bun is always required; Claude Code for a home that enables
+the plugin for it; Codex for a home wired for it (`.codex/hooks.json`) or a Codex session (`--codex`); Antigravity (`agy`) when the user's
+`~/.gemini/config/plugins.json` loads this checkout; an absent host stops nothing.
+`ok: true` → continue, and keep each required host that is `absent` for the report: this home was set up for it,
+and it isn't on this computer any more. Otherwise print each `outdated` required host on its own line
 with its `update` command, tell the operator to update and relaunch, then re-run this, and
 **stop**: nothing below this line runs on an outdated host.
 
