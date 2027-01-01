@@ -575,7 +575,7 @@ Test-Case 'a copy from another marketplace is changed over, and one ahead of Cod
   $other = Invoke-Scenario $machine $onlyCodex $params
   Assert-Contains $other.Out 'from the acme marketplace, and Codex has the plugin from agentlayer'
   Assert-Match $other.Out 'codex-connect\.ts --switch'
-  Remove-Item (Join-Path $copy '.codex-marketplace.json')
+  Remove-Item -Force (Join-Path $copy '.codex-marketplace.json')
   Assert-Contains (Invoke-Scenario $machine $onlyCodex $params).Out 'from an unknown marketplace'
   $null = New-CodexCopy $machine '1.10.0'
   $ahead = Invoke-Scenario $machine $onlyCodex $params
