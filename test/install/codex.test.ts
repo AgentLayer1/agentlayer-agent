@@ -7,6 +7,7 @@ import {
   changingCalls,
   cleanUp,
   codexCopy,
+  codexFetched,
   codexPlugins,
   everything,
   guide,
@@ -57,7 +58,7 @@ describe('a new agent on a Mac with only Codex', () => {
     const made = codexMac();
     folderOf(made);
     codexPlugins(made, [MARKET]);
-    mkdirSync(join(made.home, '.codex', 'plugins', 'cache', 'agentlayer', 'agentlayer', '10.0.0'), { recursive: true });
+    codexFetched(made, '10.0.0');
     const run = await guide(made, ['--list', '--name', 'Ada', '--marketplace']);
     expect(run.out).toContain('✓ Plugin for Ada · from the agentlayer marketplace');
     expect(run.out).toContain(
@@ -240,6 +241,17 @@ describe('a plugin Codex has and can’t load', () => {
     const { out } = await guide(made, ['--list', '--name', 'Ada', '--marketplace']);
     expect(out).toContain('but not fetched yet');
     expect(out).toContain('codex plugin add agentlayer@agentlayer');
+    expect(out).not.toContain('codex-connect.ts');
+  });
+
+  test.concurrent('in a version too old to connect an agent, is brought up to date first', async () => {
+    const made = codexMac();
+    folderOf(made);
+    codexPlugins(made, [{ market: 'agentlayer', source: PUBLISHED }]);
+    codexFetched(made, '1.8.1', 'agentlayer', false);
+    const { out } = await guide(made, ['--list', '--name', 'Ada', '--marketplace']);
+    expect(out).toContain('but 1.8.1 is too old');
+    expect(out).toContain('codex plugin marketplace upgrade agentlayer');
     expect(out).not.toContain('codex-connect.ts');
   });
 
