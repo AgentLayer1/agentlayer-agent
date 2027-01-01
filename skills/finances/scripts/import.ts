@@ -366,20 +366,32 @@ export const locate = (entities: Entity[], id: string): Located => {
   return hit;
 };
 
-const importerFor = (dir: string, account: EntityAccount, file: string, rows: string[][]): Importer => {
-  // Staged lines carry this header exactly. A bank's own "Date,Description,Amount" still goes through its column map,
-  // which knows its signs and its date format.
-  if (extname(file).toLowerCase() === '.csv' && rows[0]?.join(',').startsWith('date,description,amount')) {
+const importerFor = (
+  dir: string,
+  account: EntityAccount,
+  { file, original }: Pick<ImportOptions, 'file' | 'original'>,
+  rows: string[][]
+): Importer => {
+  const header = rows[0] ?? [];
+  const isCanonical = extname(file).toLowerCase() === '.csv' && header.join(',').startsWith('date,description,amount');
+  if (isCanonical && (original !== undefined || isInside(join(DATA.inbox(dir), '.staged'), file))) {
     return CANONICAL;
   }
   const id = account.importer ?? account.institution;
   const path = id === undefined ? '' : join(dir, 'importers', `${id}.md`);
-  if (id === undefined || !existsSync(path)) {
+  const raw = id !== undefined && existsSync(path) ? readFileSync(path, 'utf8') : null;
+  // A bank can export under the same header, and only its own map knows its signs, so the map wins when it fits.
+  const isMapped = (importer: Importer): boolean =>
+    columnsOf(importer).every((column) => header.map(normalizeHeader).includes(normalizeHeader(column)));
+  if (isCanonical && (id === undefined || raw === null || yamlBlock(raw, 'Columns') === null || !isMapped(parseImporter(id, raw)))) {
+    return CANONICAL;
+  }
+  if (id === undefined || raw === null) {
     throw new Error(
       `no importer for account ${account.id}: write importers/<id>.md and set importer: <id> on the account`
     );
   }
-  return parseImporter(id, readFileSync(path, 'utf8'));
+  return parseImporter(id, raw);
 };
 
 export interface ImportOptions {
@@ -410,8 +422,8 @@ export interface ImportReport {
   repeated: number;
   filed: string | null;
   ledger: 'added' | 'present';
-  /** The unproven import of the same period, or of days inside it, that this one replaced, by its filed path. */
-  replaced: string | null;
+  /** The unproven imports this one replaced, by their filed paths: each one's lines all fall inside its period. */
+  replaced: string[];
   alreadyImported: boolean;
   dryRun: boolean;
 }
@@ -443,40 +455,30 @@ const planImport = (options: ImportOptions): Planned => {
     extname(options.file).toLowerCase() === '.xlsx'
       ? readXlsx(options.file, options.sheet)
       : csvRows(readFileSync(options.file, 'utf8'));
-  const lines = readLines(rows, importerFor(dir, account, options.file, rows));
+  const lines = readLines(rows, importerFor(dir, account, options, rows));
   if (lines.length === 0 && (options.from === undefined || options.to === undefined)) {
     throw new Error('the statement has no lines: give --from and --to to record an empty month');
   }
   const proof = prove(lines, { opening: options.opening ?? null, closing: options.closing ?? null });
-  const from = options.from ?? lines[0]?.date ?? '';
-  const to = options.to ?? lines.at(-1)?.date ?? '';
+  const dates = lines.map((line) => line.date).toSorted();
+  const from = options.from ?? dates[0] ?? '';
+  const to = options.to ?? dates.at(-1) ?? '';
   const currency = account.currency;
   const statements = readRows(DATA.statements(dir));
-  const samePeriod = statements.find(
-    (row) => row.account === account.id && row.period_start === from && row.period_end === to
+  const proves = (row: Record<string, string>): boolean => proof.check === Check.Checked && row.check !== Check.Checked;
+  const alreadyImported = statements.some(
+    (row) =>
+      row.account === account.id &&
+      (row.sha === sha || (row.period_start === from && row.period_end === to && !proves(row)))
   );
-  // An export's period defaults to its first and last lines, so it can sit inside the statement's and still be its month.
-  const covered =
-    samePeriod ??
-    statements.find(
-      (row) =>
-        row.account === account.id &&
-        row.check !== Check.Checked &&
-        (row.period_start ?? '') >= from &&
-        (row.period_end ?? '') <= to
-    );
-  const replaced =
-    covered !== undefined && covered.check !== Check.Checked && proof.check === Check.Checked ? (covered.file ?? null) : null;
-  const alreadyImported =
-    statements.some((row) => row.sha === sha && row.account === account.id) ||
-    (samePeriod !== undefined && replaced === null);
-  const known = new Set(
-    csvFiles(DATA.transactions(dir, entity.slug)).flatMap((path) =>
-      readRows(path)
-        .filter((row) => replaced === null || row.source !== replaced)
-        .map((row) => row.id)
-    )
-  );
+  const stored = csvFiles(DATA.transactions(dir, entity.slug)).flatMap(readRows);
+  const isWithin = (date: string | undefined): boolean => date !== undefined && date >= from && date <= to;
+  // The stored lines decide as well as the recorded period, which an unsorted export once got from its first and last rows.
+  const replaced = statements
+    .filter((row) => row.account === account.id && proves(row) && isWithin(row.period_start) && isWithin(row.period_end))
+    .map((row) => row.file ?? '')
+    .filter((file) => file !== '' && stored.every((line) => line.source !== file || isWithin(line.date)));
+  const known = new Set(stored.filter((row) => !replaced.includes(row.source ?? '')).map((row) => row.id));
   const ids = lineIds(account.id, lines);
   const fresh = alreadyImported
     ? []
@@ -487,7 +489,7 @@ const planImport = (options: ImportOptions): Planned => {
       row.type === 'statement' &&
       row.category === account.id &&
       monthOf(row.date ?? '') === monthOf(to) &&
-      (replaced === null || row.file !== replaced)
+      !replaced.includes(row.file ?? '')
   );
   const target = join(
     DATA.originals(dir, entity.slug, monthOf(to)),
@@ -561,10 +563,10 @@ const planImport = (options: ImportOptions): Planned => {
   };
 };
 
-/** Rewrites a CSV without the rows an earlier import of `file` wrote to it. */
-const dropRows = (path: string, header: string, column: string, file: string): void => {
+/** Rewrites a CSV without the rows earlier imports of `files` wrote to it. */
+const dropRows = (path: string, header: string, column: string, files: readonly string[]): void => {
   const rows = readRows(path);
-  const kept = rows.filter((row) => row[column] !== file);
+  const kept = rows.filter((row) => !files.includes(row[column] ?? ''));
   if (kept.length < rows.length) {
     const columns = header.split(',');
     writeFileSync(
@@ -585,12 +587,11 @@ const writeImport = (dir: string, plan: Planned): void => {
       copyFileSync(plan.original, plan.filed);
     }
   }
-  if (replaced !== null) {
+  if (replaced.length > 0) {
     csvFiles(DATA.transactions(dir, entity)).forEach((path) => dropRows(path, TRANSACTIONS_HEADER, 'source', replaced));
     dropRows(DATA.statements(dir), STATEMENTS_HEADER, 'file', replaced);
-    if (plan.ledger !== null) {
-      dropRows(plan.ledger.path, LEDGER_HEADER, 'file', replaced);
-    }
+    // Every year's ledger: a statement across New Year is filed under January, and the export it replaces under December.
+    csvFiles(dirname(DATA.ledger(dir, entity, ''))).forEach((path) => dropRows(path, LEDGER_HEADER, 'file', replaced));
   }
   Map.groupBy(plan.rows, (row) => row.year).forEach((rows, year) =>
     appendRows(
@@ -612,7 +613,7 @@ const writeImport = (dir: string, plan: Planned): void => {
 /**
  * Imports one statement. Every write happens after every check, so a refused file leaves data/
  * exactly as it was; a dry run, or a statement already imported, writes nothing. A proven statement
- * for a period already imported unproven (an export without balances) replaces that import's lines.
+ * replaces the unproven imports (exports without balances) whose lines all fall inside its period.
  */
 export const importStatement = (options: ImportOptions): ImportReport => {
   const plan = planImport(options);
