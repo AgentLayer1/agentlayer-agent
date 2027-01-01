@@ -1,3 +1,4 @@
+import { AGENT_STARTS, agentCommand } from '@/hosts/adapters/claude/launcher';
 import { claudeProtocol } from '@/hosts/adapters/claude/protocol';
 import { FOLDERS, staticContextFiles } from '@/config';
 import { codexAccountOf, isCodexAccount } from '@/home/codex-account';
@@ -135,6 +136,11 @@ const customAgent = (agent: string): string =>
     ? `the \`${codexAgentName(agent)}\` custom agent`
     : "Codex's default subagent type";
 
+/** Codex knows a plugin's skill by its plugin's name too, and starts none by the short one. */
+const codexSkill = (name: string): string => `$${pluginName()}:${name}`;
+
+const isWired = (home: string): boolean => existsSync(resolve(home, '.codex', 'hooks.json'));
+
 export const codexHost = {
   name: 'codex',
   title: 'Codex',
@@ -176,9 +182,10 @@ export const codexHost = {
       note: `needs Codex ${STATUS_LINE_CODEX} or later, and shows in every Codex session on the machine: Codex ignores the choice in a home's config, so the operator pastes it into their own from the note init and upgrade write`
     },
     team: { level: 'yes' },
-    ...CLAUDE_CODE_ONLY
+    ...CLAUDE_CODE_ONLY,
+    inbox: { level: 'yes' }
   },
-  setup: 'Start codex from this home and run $upgrade, which wires the home',
+  setup: `Start codex from this home and run ${codexSkill('upgrade')}, which wires the home`,
   machineIssues: () => [],
   networkStatus,
   ...claudeProtocol,
@@ -206,8 +213,22 @@ export const codexHost = {
     why: 'a hook that runs in the background (the turn-end capture), the context limit that saves an overflow to a file, and a running session that refreshes plugin tools, skills, and hooks after an upgrade',
     update: 'npm install -g @openai/codex@latest'
   },
-  skill: (name) => `$${name}`,
-  usedBy: (home) => existsSync(resolve(home, '.codex', 'hooks.json')),
+  skill: codexSkill,
+  usedBy: isWired,
+  session: {
+    command: (home) => (codexAccountOf(home) ? 'agent --codex' : 'codex'),
+    notReady: (home) => {
+      if (!isWired(home)) {
+        return `This agent isn't set up for Codex yet. Open Codex in its folder and run ${codexSkill('upgrade')}, then try again.`;
+      }
+      return codexAccountOf(home) && agentCommand(homedir(), AGENT_STARTS.codex).older.length > 0
+        ? `Your terminal's agent command can't start Codex yet. Run ${codexSkill('upgrade')}, which gives you the line that updates it.`
+        : null;
+    },
+    // Its terminal runs a first message that starts with `!` as a shell command, outside every sandbox, and starts any
+    // skill a `$name` in it names.
+    takesAnyText: false
+  },
   homeIssues: (home, skill) => {
     const wiredFor = valueAt(homeConfig(home), 'mcp_servers', pluginName(), 'env', 'AGENT_HOME');
     return typeof wiredFor !== 'string' || existingTarget(wiredFor) === existingTarget(home)
@@ -236,7 +257,7 @@ export const codexHost = {
       skillDir: `in one of ${pluginName()}'s skills, \`${join(PLUGIN_SOURCE_ROOT, 'skills', '<skill>')}\` with the skill's name for \`<skill>\`; in another plugin's skill, the folder holding its SKILL.md`,
       toolPrefix: `\`mcp__${pluginName()}__<tool>\`, the same tool on this host's ${pluginName()} MCP server`,
       askUser:
-        "in Plan mode, `request_user_input`, which returns the answer as its result, so carry on; otherwise, and for a multi-select question, ask in chat (the question, then numbered options with the recommended one first), then end your turn and wait for the answer. Not `request_user_input_async`: Codex dismisses its card when your turn's final message renders",
+        "in Plan mode, `request_user_input`, which returns the answer as its result, so carry on; otherwise, and for a multi-select question, ask in chat (the question, then numbered options, recommended first), then end your turn. Not `request_user_input_async`: Codex dismisses its card when your turn's final message renders",
       subagent:
         "this host's subagent tool if it offers one (`spawn_agent`); otherwise do each part yourself, one after another, to the same output contract",
       get reviewAgent() {
@@ -245,8 +266,8 @@ export const codexHost = {
       get researchAgent() {
         return customAgent('researcher');
       },
-      unsavedAsk: 'offer follow-ups as `$ask <question>` lines; a chat reply is saved',
-      skill: '`$<name>`, the same skill run the way this host runs one',
+      unsavedAsk: `offer follow-ups as \`${codexSkill('ask')} <question>\` lines; a chat reply is saved`,
+      skill: `\`${codexSkill('<name>')}\`; a bare \`/<name>\` is the home's \`.claude/skills/<name>/SKILL.md\``,
       webSearch: "this host's web search, or the agent's `web_search` tool",
       webFetch: "this host's page fetch, or `curl`",
       wiringWrite: "the agent's `wiring_write` tool, else this host's own file tools"

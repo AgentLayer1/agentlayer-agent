@@ -1,9 +1,9 @@
 import { FOLDERS } from '@/config';
+import { chosenHost } from '@/hosts/chosen';
 import { cachedRootsSync } from '@/responsibilities/load';
 import { gatherCards } from '@/responsibilities/status';
 import { launcherFor, startPrompt, type SessionLauncher, type StartContext } from '@/sessions/launch';
 import { ACTION_STATUS, type ActionResult } from '@/shared/activity';
-import { pluginName } from '@/shared/naming';
 
 /** What a session button talks through: a job (`look`, `turn-on`) or a task or goal (`discuss`). */
 export const TALK_TOPICS = ['look', 'turn-on', 'discuss'] as const;
@@ -19,14 +19,15 @@ export const LOOK: Readonly<Record<string, string>> = {
   waiting: ' what is it waiting on, and is it me?'
 };
 
-// The slash command the session opens on, built here from the job's lane, never from the page's text.
+// The skill the session opens on, built here from the job's lane, never from the page's text.
 const promptFor = (topic: TalkTopic, ref: string): string | null => {
+  const { skill } = chosenHost(FOLDERS.HOME);
   if (topic === 'discuss') {
-    return DISCUSS_REF.test(ref) ? `/${pluginName()}:discuss ${ref}` : null;
+    return DISCUSS_REF.test(ref) ? `${skill('discuss')} ${ref}` : null;
   }
   const card = gatherCards(cachedRootsSync()).find((job) => job.name === ref);
   const ask = card ? (topic === 'turn-on' ? ' turn it on.' : LOOK[card.group]) : undefined;
-  return ask === undefined ? null : `/${pluginName()}:responsibilities About the ${ref} responsibility:${ask}`;
+  return ask === undefined ? null : `${skill('responsibilities')} About the ${ref} responsibility:${ask}`;
 };
 
 /**
@@ -48,7 +49,7 @@ export const startTalk = (
     env: process.env,
     now: new Date()
   };
-  const opened = startPrompt({ id: `talk-${topic}-${ref.replace(/[^\w.-]/g, '-')}`, title: ref, prompt }, context, launcherFor(context));
+  const opened = startPrompt({ id: `talk-${topic}-${ref.replace(/[^\w.-]/g, '-')}`, title: ref, prompt, isOurs: true }, context, launcherFor(context));
   if ('error' in opened) {
     return { status: ACTION_STATUS.failed, line: `Couldn't open the session: ${opened.error}` };
   }

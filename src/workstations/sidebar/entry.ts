@@ -12,7 +12,8 @@ import type {
   ResponsibilityItem,
   TaskItem
 } from './data';
-import { FOLDERS, homeLauncher } from '@/config';
+import { FOLDERS } from '@/config';
+import { chosenHost } from '@/hosts/chosen';
 import { readRunner, readView, type HeartbeatView } from '@/heartbeat/view';
 import { EMPTY_NOTES, readNotes, type NoteLedger } from '@/notes/ledger';
 import { openNotes } from '@/notes/rules';
@@ -24,7 +25,7 @@ import { kindOf, RUN_NOW } from '@/responsibilities/kinds';
 import { cachedRootsSync } from '@/responsibilities/load';
 import { gatherCards, withoutReplaced } from '@/responsibilities/status';
 import type { ResponsibilityCard } from '@/responsibilities/view';
-import { cliFor, pluginName } from '@/shared/naming';
+import { cliFor } from '@/shared/naming';
 import type { Work, WorkProject, WorkReport } from '@/work/model';
 import { taskOrderById } from '@/work/order';
 import { byLastUpdate, goalsView, lastUpdate, live, projectLoad } from '@/work/views';
@@ -187,6 +188,7 @@ export const sidebarEntry = (
       folder: fileUrl(join(home, relative(FOLDERS.HOME, FOLDERS.PROJECTS), project.slug))
     };
   };
+  const host = chosenHost(home);
   return {
     name: work.agent.name,
     emoji: work.agent.emoji,
@@ -209,8 +211,8 @@ export const sidebarEntry = (
     folder: fileUrl(home),
     heartbeatState: heartbeatStateOf(view, heartbeat, now),
     cli: cliFor(home),
-    launcher: homeLauncher(home),
-    home,
-    plugin: pluginName()
+    launcher: host.session.command(home),
+    skill: host.skill(''),
+    home
   };
 };

@@ -124,14 +124,14 @@ const matcher = (query) => {
 // The CLI lines and session prompts a button copies outside the app.
 // Every value from the data is quoted: the operator pastes these into a shell.
 const commandsFor = (entry) => {
-  const session = (slash) => `( cd ${shellQuote(entry.home)} && ${entry.launcher} ${shellQuote(slash)} )`;
-  const about = (job, ask) => session(`/${entry.plugin}:responsibilities About the ${job.name} responsibility:${ask}`);
+  const session = (words) => `( cd ${shellQuote(entry.home)} && ${entry.launcher} ${shellQuote(entry.skill + words)} )`;
+  const about = (job, ask) => session(`responsibilities About the ${job.name} responsibility:${ask}`);
   return {
     decide: (choice, ...ids) => `${entry.cli} messages decide ${choice} ${ids.map(shellQuote).join(' ')}`,
     job: (verb, name) => `${entry.cli} responsibility ${verb} ${shellQuote(name)} --exact`,
     look: (job) => about(job, LOOK_QUESTION[job.group]),
     turnOn: (job) => about(job, ' turn it on.'),
-    discuss: (ref) => session(`/${entry.plugin}:discuss ${ref}`)
+    discuss: (ref) => session(`discuss ${ref}`)
   };
 };
 const run = (verb, id, label, line, main = false) => ({ verb, id, label, line, main });

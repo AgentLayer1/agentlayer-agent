@@ -63,4 +63,4 @@ Today's date in the home timezone. This turns `pending` into a date, and the nex
 
 ## 4. Run the pick
 
-Invoke the chosen skill now (the Skill tool under Claude Code, `$name` under Codex) and follow it to the end. When it's done, close with one line naming the options not taken, as the commands that run them, so the operator knows they're still there.
+Invoke the chosen skill now (the Skill tool under Claude Code, `$agentlayer:<name>` under Codex) and follow it to the end. When it's done, close with one line naming the options not taken, as the commands that run them, so the operator knows they're still there.

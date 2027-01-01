@@ -351,7 +351,7 @@ codex plugin add agentlayer@agentlayer
 codex plugin remove agentlayer@agentlayer-dev
 codex plugin add agentlayer@agentlayer-dev
 # start a new Codex session from the home, then:
-$upgrade
+$agentlayer:upgrade
 ```
 
 ## Notes

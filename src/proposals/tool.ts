@@ -1,6 +1,8 @@
 import { redrawHome } from '@/workstations/sidebar/feed';
 import { FOLDERS } from '@/config';
+import { PERSON_ONLY_SKILLS } from '@/hosts/dialect';
 import { NAME_PATTERN } from '@/responsibilities/schema';
+import { pluginName } from '@/shared/naming';
 import { defineTool, type ToolDef } from '@/shared/tool-def';
 import { z } from 'zod';
 import { cardTasks } from './card-tasks';
@@ -75,6 +77,9 @@ const PROPOSAL = z.object({
     )
 });
 
+// A card's prompt is never shown, so Start must not be a way to run one of these under another title.
+const PERSON_ONLY = new RegExp(`^[/$](?:${pluginName()}:)?(?:${PERSON_ONLY_SKILLS.join('|')})(?![\\w-])`);
+
 const problemWith = ({ source, prompt, close_task, draft }: z.infer<typeof PROPOSAL>, task: CardTask | undefined, file: string): string => {
   if (close_task && !(closingTask(source) && task?.isClosed === false)) {
     return 'close_task needs an open task as its source: task:<id>';
@@ -84,6 +89,9 @@ const problemWith = ({ source, prompt, close_task, draft }: z.infer<typeof PROPO
   }
   if (!close_task && !prompt) {
     return 'a session needs its prompt';
+  }
+  if (PERSON_ONLY.test(prompt)) {
+    return 'its prompt opens on a skill only the operator may start; say what to do in words instead';
   }
   return draft && !file ? 'no such file under reports/drafts/' : '';
 };

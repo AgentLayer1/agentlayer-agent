@@ -5,6 +5,9 @@ import { MCP_PREFIX, PLUGIN_NAME } from '@/config';
  */
 export const SKILL_PREFIX = `/${PLUGIN_NAME}:`;
 
+/** The skills only a person may start: their frontmatter and each host's policy keep a model from them, and so does a card. */
+export const PERSON_ONLY_SKILLS = ['ask', 'discuss', 'init', 'release', 'rename-agent'] as const;
+
 /**
  * How the skills spell each host-specific thing. They are written in Claude Code's terms, and every other host's
  * adapter says what each term means there.

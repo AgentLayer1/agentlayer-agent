@@ -1,7 +1,10 @@
-import { FOLDERS, homeLauncher } from '@/config';
+import { FOLDERS } from '@/config';
+import { chosenHost } from '@/hosts/chosen';
+import type { StartCommand } from '@/hosts/contract';
 import { DAY_MS } from '@/shared/date';
 import { mkdirSync, rmSync, writeFileSync } from '@/shared/home-files';
 import { shellQuoted } from '@/shared/shell-quote';
+import { randomUUID } from 'node:crypto';
 import { readdirSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 
@@ -9,7 +12,8 @@ export interface StartInput {
   home: string;
   /** The first message of the session. */
   prompt: string;
-  launcher: ReturnType<typeof homeLauncher>;
+  /** What starts the session in the home's terminal, before its first message. */
+  launcher: StartCommand;
   /** What the session is about, for a workstation that names its tabs. */
   title: string;
 }
@@ -29,43 +33,63 @@ export interface StartContext {
   now: Date;
 }
 
+/** What a session opens on. */
+export interface Opening {
+  id: string;
+  title: string;
+  prompt: string;
+  /** Code wrote every word of the prompt; absent for a card's, which a model or an outsider may have. */
+  isOurs?: true;
+}
+
 // A started session reads its prompt as it opens; a day later the file has done its job.
 const PROMPT_KEEP_MS = DAY_MS;
 
-const writePromptFile = ({ id, prompt }: { id: string; prompt: string }, now: Date): string => {
+const writePromptFile = (name: string, prompt: string, now: Date): string => {
   const dir = FOLDERS.PROMPTS;
   mkdirSync(dir, { recursive: true });
   readdirSync(dir)
-    .map((name) => resolve(dir, name))
+    .map((file) => resolve(dir, file))
     .filter((path) => now.getTime() - statSync(path).mtimeMs > PROMPT_KEEP_MS)
     .forEach((path) => rmSync(path, { force: true }));
-  const path = resolve(dir, `${id}.prompt`);
+  const path = resolve(dir, `${name}.prompt`);
   writeFileSync(path, prompt);
   return path;
 };
-
-/**
- * The line that starts the session by hand. The paths are quoted, so nothing in them runs as shell, and `--` ends the
- * options, so a prompt that starts with `-` is read as the prompt, never as a flag.
- */
-const manualStart = ({ home, launcher }: StartInput, promptFile: string): string =>
-  `cd ${shellQuoted(home)} && ${launcher} -- "$(cat ${shellQuoted(promptFile)})"`;
 
 /** The launcher that can open a session from here; none when a Start is the operator's to run by hand. */
 export const launcherFor = ({ adapters, env }: StartContext): SessionLauncher | undefined => adapters.find((adapter) => adapter.isHere(env));
 
 /**
- * Opens a session on the prompt through `launcher`, saying where; with none, the one-line command that starts it by hand,
- * its prompt in a file.
+ * Opens a session on the prompt through `launcher`, in the host the operator chose, saying where; with none, the
+ * one-line command that starts it by hand. A host that could read a card's words as a command of its own never gets them
+ * as its first message: it gets a line written here, naming the file that holds them.
  */
 export const startPrompt = (
-  item: { id: string; prompt: string; title: string },
+  { id, title, prompt, isOurs }: Opening,
   { home, now }: StartContext,
   launcher: SessionLauncher | undefined
 ): { where: string } | { manual: string } | { error: string } => {
   try {
-    const input: StartInput = { home, prompt: item.prompt, launcher: homeLauncher(home), title: item.title };
-    return launcher ? { where: launcher.start(input) } : { manual: manualStart(input, writePromptFile(item, now)) };
+    const { session } = chosenHost(home);
+    const problem = session.notReady(home);
+    if (problem) {
+      return { error: problem };
+    }
+    // A name of its own each time, so a second Start never changes what the first one reads.
+    const message =
+      isOurs || session.takesAnyText
+        ? prompt
+        : `Take up the inbox item in '${writePromptFile(randomUUID(), prompt, now)}'. Read all of it first, then do what it says.`;
+    const command = session.command(home);
+    if (launcher) {
+      return { where: launcher.start({ home, prompt: message, launcher: command, title }) };
+    }
+    // Card text goes through a file, so nothing in it meets the shell. `--` ends the options, so a message that starts
+    // with `-` is never read as a flag.
+    const isCardText = !isOurs && session.takesAnyText;
+    const said = isCardText ? `"$(cat ${shellQuoted(writePromptFile(id, prompt, now))})"` : shellQuoted(message);
+    return { manual: `cd ${shellQuoted(home)} && ${command} -- ${said}` };
   } catch (error) {
     return { error: error instanceof Error ? error.message : String(error) };
   }

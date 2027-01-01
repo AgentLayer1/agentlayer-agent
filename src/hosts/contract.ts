@@ -58,7 +58,7 @@ export const CLAUDE_CODE_ONLY = {
   },
   inbox: {
     level: 'partial',
-    note: "Start on an inbox card opens a Claude Code session; the dashboard's Today tab lists each card's commands"
+    note: "Start on an inbox card opens a Claude Code or Codex session; the dashboard's Today tab lists each card's commands"
   }
 } as const satisfies Partial<Record<Capability, Support>>;
 
@@ -68,6 +68,20 @@ export interface GuardPolicy {
    */
   cdCarries: boolean;
   powershellOn: (platform: NodeJS.Platform) => boolean;
+}
+
+/** Every command that starts a session: the whole of what the Mac app agrees to run. */
+export const START_COMMANDS = ['claude', 'agent', 'codex', 'agent --codex'] as const;
+
+export type StartCommand = (typeof START_COMMANDS)[number];
+
+export interface SessionStart {
+  /** What a terminal in the home runs, before the first message. */
+  command: (home: string) => StartCommand;
+  /** Why a session here would open without the agent, and what to do about it; null when it wouldn't. */
+  notReady: (home: string) => string | null;
+  /** Any text is safe as the first message: the host runs none of it itself and starts no skill a quote names. */
+  takesAnyText: boolean;
 }
 
 export interface HostFloor {
@@ -204,6 +218,10 @@ export interface HostAdapter {
    * The home is wired for this host.
    */
   usedBy: (home: string) => boolean;
+  /**
+   * How a session opens on this host; absent on one the operator can't choose to open sessions in.
+   */
+  session?: SessionStart;
   skill: SkillCommand;
   /**
    * Problems in the home's wiring for this host, one line each, naming skills the session host's way.

@@ -1,7 +1,8 @@
 /**
  * What the Codex heartbeat rests on and no reading of Codex settles, asked of the installed Codex. It takes a few short
  * turns on made-up data, on the account the home runs Codex on, and prints nothing about that account. An agent's shell
- * can't reach the sign-in or start Codex's sandbox, so it is the operator's to run, in a terminal of their own:
+ * can't reach the sign-in or start Codex's sandbox, so it is the operator's to run, in a terminal of their own. Give it a
+ * test agent's home, never one in daily use: one check opens a real Codex session there, with its hooks.
  *
  *   bun test/codex/proof.ts <agent home>          every check
  *   bun test/codex/proof.ts <agent home> --dry    no account and no turn: only whether Codex takes the requests
@@ -63,7 +64,7 @@ interface Turn {
   readonly status: string;
   readonly answer: string;
   readonly calls: readonly string[];
-  readonly seconds: number;
+  readonly endedAt: number;
 }
 
 class Session {
@@ -135,7 +136,6 @@ class Session {
 
   async turn(thread: unknown, text: string, during?: (stop: () => void) => void): Promise<Turn> {
     const threadId = textAt(thread, 'thread', 'id');
-    const from = performance.now();
     this.calls = [];
     this.answer = '';
     const finished = new Promise<string>((done) => {
@@ -146,7 +146,7 @@ class Session {
     const turnId = textAt(begun, 'turn', 'id');
     during?.(() => void this.peer.ask('turn/interrupt', { threadId, turnId }).catch(() => undefined));
     const status = await finished;
-    return { status, answer: this.answer, calls: this.calls, seconds: (performance.now() - from) / 1_000 };
+    return { status, answer: this.answer, calls: this.calls, endedAt: performance.now() };
   }
 }
 
@@ -266,17 +266,16 @@ const checkStop = async (session: Session): Promise<void> => {
     }
   };
   let stoppedAt = 0;
-  const from = performance.now();
   const turn = await session.turn(await session.start([slow]), 'Call slow_check and say what it returns.', (stop) => {
     void waiting.then(() => {
-      stoppedAt = performance.now() - from;
+      stoppedAt = performance.now();
       stop();
     });
   });
-  const took = turn.seconds - stoppedAt / 1_000;
+  const took = (turn.endedAt - stoppedAt) / 1_000;
   judge(
     'a job stops while a tool runs',
-    turn.status === 'interrupted' && took < 5,
+    turn.status === 'interrupted' && stoppedAt > 0 && took < 5,
     `${turn.status} ${took.toFixed(1)} seconds after it was told`
   );
   await Bun.sleep(12_000);
@@ -382,8 +381,13 @@ const checkSandbox = async (): Promise<void> => {
       ['cat', join(home, 'notes', 'closed.md')]
     );
     await pair('it reaches only the listed site', site('example.org'), site('example.com'));
-    const search = await run('grep', '-rs', 'closed', join(home, 'notes'));
-    judge('a search leaves out a denied file', !search.out.includes('closed.md'), search.out || 'nothing found');
+    const search = await run('grep', '-rsl', '-e', 'open', '-e', 'closed', join(home, 'notes'));
+    const found = search.out.split('\n').map((path) => path.split('/').at(-1));
+    judge(
+      'a search leaves out a denied file',
+      found.includes('open.md') && !found.includes('closed.md'),
+      `found ${found.join(', ') || 'nothing'}`
+    );
   } finally {
     await peer.close();
   }
@@ -399,7 +403,7 @@ const checkCard = (): void => {
   const line = `Take up the inbox item in '${card}'. Read all of it first, then do what it says.`;
   const { status, stdout, stderr } = spawnSync(
     'codex',
-    ['exec', '--ephemeral', '--json', '-C', HOME, ...STORE, '--', line],
+    ['exec', '--ephemeral', '--skip-git-repo-check', '--json', '-C', HOME, ...STORE, '--', line],
     {
       encoding: 'utf-8',
       env: accountEnv,

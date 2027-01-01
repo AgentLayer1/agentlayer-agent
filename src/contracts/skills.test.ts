@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { RULE_FILE_BYTES } from '@/hosts/adapters/antigravity/host';
+import { PERSON_ONLY_SKILLS } from '@/hosts/dialect';
 import { PLUGIN_SOURCE_ROOT } from '@/shared/naming';
 import { routerPlaybooks } from '@/status/playbooks';
 import { RETIRED_SKILLS, RETIRED_TOOLS } from '@/shared/retired-skills';
@@ -16,7 +17,7 @@ const FRONTMATTER_CAP = 64 * 1024;
 // Hosts list every model-invocable description up to a budget (Codex ~2% of the window, Claude Code 1%);
 // this is the combined size after the playbook consolidation, and it only comes down.
 const CATALOG_BUDGET = 16_188;
-const SLASH_ONLY = ['ask', 'discuss', 'init', 'release', 'rename-agent'];
+const SLASH_ONLY: string[] = [...PERSON_ONLY_SKILLS];
 const FRONTMATTER_RE = /^---\r?\n([\s\S]*?)\r?\n---/;
 const LINK_RE = /\]\(([^)\s]+)\)/g;
 const CODE_RE = /^(`{3,}|~{3,})[\s\S]*?^\1|`[^`\n]*`/gm;

@@ -89,6 +89,7 @@ Groups:
                                     Show the color pairs an agent can take, each in its own colors; --line prints a choice's
                                     IDENTITY.md Colors value (exit 2 when it isn't a pair number or two codes). Read-only
   hosts                             Check the installed Claude Code / Codex CLIs against the plugin's version floors (--codex: require Codex); exit 1 below a floor
+  hosts use [claude|codex]          Choose which CLI this agent's sessions open in from the inbox and the sidebar; with no name, say which
   hosts status                      Every host the plugin runs in: what each can do, how its wiring stands, and what's left to finish it
   footprint [--home=PATH] [--detail | --json | --steps] [--no-banner] [--id=ID]
                                     Everything AgentLayer put on this machine and how to remove each piece: each agent's own,
@@ -373,6 +374,21 @@ async function run(): Promise<void> {
         2
       )
     );
+    return;
+  }
+
+  if (group === 'hosts' && command === 'use') {
+    const [{ FOLDERS, isInitialized }, { chooseHost, chosenHost }] = await Promise.all([import('@/config'), import('@/hosts/chosen')]);
+    if (!isInitialized()) {
+      throw new Error(`${FOLDERS.HOME} is not this agent's home, so there is nothing to choose for.`);
+    }
+    const [name] = args;
+    const host = name ? chooseHost(FOLDERS.HOME, name) : chosenHost(FOLDERS.HOME);
+    if (name) {
+      const { redrawHome } = await import('@/workstations/sidebar/feed');
+      redrawHome(FOLDERS.HOME);
+    }
+    console.log(`Sessions open in ${host.title}.`);
     return;
   }
 

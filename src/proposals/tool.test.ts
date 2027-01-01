@@ -143,6 +143,24 @@ describe('a card that closes a task', () => {
   });
 });
 
+test('a card that opens on a skill only the operator may start is refused, in either host’s spelling', async () => {
+  rmSync(FILES.PROPOSALS, { force: true });
+  const opensOn = (source: string, prompt: string) => ({ ...proposal(source), prompt });
+  const { added, refused } = await add({
+    proposals: [
+      opensOn('a', '/agentlayer:release now'),
+      opensOn('b', '$agentlayer:discuss task:aa-001'),
+      opensOn('c', '/init'),
+      opensOn('d', '/release-notes for acme'),
+      opensOn('e', '/agentlayer:briefing evening'),
+      opensOn('f', 'Say what /agentlayer:release does.')
+    ]
+  });
+  expect(refused.map(({ source }) => source)).toEqual(['a', 'b', 'c']);
+  expect(added).toHaveLength(3);
+  rmSync(FILES.PROPOSALS, { force: true });
+});
+
 describe('a card that brings a draft', () => {
   const drafts = resolve(FOLDERS.REPORTS, 'drafts');
   beforeEach(() => {

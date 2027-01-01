@@ -44,8 +44,8 @@
     "brandColor": "#C6F432",
     "defaultPrompt": [
       "Who are you and what's on my task list?",
-      "$briefing pulse",
-      "$attention"
+      "$agentlayer:briefing pulse",
+      "$agentlayer:attention"
     ]
   }
 }

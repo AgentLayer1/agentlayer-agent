@@ -116,7 +116,7 @@ describe('sessionStart', () => {
         markedHome(home, { 'AGENTS.md': '# AGENTS.md\n\n## Memory Routing\n', '.claude/settings.json': claudeWired }),
       () => sessionStart({ host: codexHost })
     );
-    expect(result.additionalContext).toContain('run `$upgrade` to write the bridge');
+    expect(result.additionalContext).toContain('run `$agentlayer:upgrade` to write the bridge');
     expect(result.additionalContext).not.toContain(`${SKILL_PREFIX}upgrade`);
   });
 
@@ -348,7 +348,7 @@ describe('sessionStart', () => {
     terms.forEach((term) => expect(result.additionalContext).toContain(term));
     expect(result.additionalContext).toContain(`mcp__${pluginName()}__<tool>`);
     expect(result.systemMessage).not.toContain(SKILL_PREFIX);
-    expect(result.systemMessage).toContain('$sync');
+    expect(result.systemMessage).toContain('$agentlayer:sync');
   });
 
   test('codex protocol: the glossary stays small, since it rides every Codex session start', () => {
@@ -361,12 +361,12 @@ describe('sessionStart', () => {
     expect(glossary.length).toBeLessThan(1_800);
   });
 
-  test('codex protocol: a home not set up yet gets the glossary too, and is told to run $init', async () => {
+  test('codex protocol: a home not set up yet gets the glossary too, and is told to run $agentlayer:init', async () => {
     const result = await withHome(
       () => {},
       () => sessionStart({ host: codexHost })
     );
-    expect(result.systemMessage).toContain('$init');
+    expect(result.systemMessage).toContain('$agentlayer:init');
     expect(result.systemMessage).not.toContain(SKILL_PREFIX);
     expect(result.additionalContext).toContain(DIALECT.askUser);
   });

@@ -2,7 +2,7 @@
 
 ## Step 7c — Codex wiring (when the harness is Codex, or the operator also runs Codex here)
 
-Under Codex (`AGENT_HARNESS=codex`) do this without asking. Under Claude Code or Antigravity, probe first with `codex --version` (functionally, as Step 0 probes its tools, never `command -v`): when it doesn't answer, skip this step silently. When it answers, ask once with `AskUserQuestion`: "Do you also run OpenAI Codex from this home?" (options: "Yes, wire it now" / "No, Claude Code only"). A no writes nothing; `$upgrade` run from a Codex session wires the home later.
+Under Codex (`AGENT_HARNESS=codex`) do this without asking. Under Claude Code or Antigravity, probe first with `codex --version` (functionally, as Step 0 probes its tools, never `command -v`): when it doesn't answer, skip this step silently. When it answers, ask once with `AskUserQuestion`: "Do you also run OpenAI Codex from this home?" (options: "Yes, wire it now" / "No, Claude Code only"). A no writes nothing; `$agentlayer:upgrade` run from a Codex session wires the home later.
 
 Codex has no `@-import`, and a plugin can't bundle hooks or an MCP server that know which home they serve, so the wiring lives in the home's `.codex/`: the hooks, the agent's server, a permission profile, the command rules and the plugin's agents. It is generated from the home's Claude settings, so the hosts never drift, and an operator's own values and other entries are kept. Never write those files by hand (`skills/init/scripts/codex-setup.ts` says what each part is for).
 
@@ -12,6 +12,12 @@ Call `codex_setup` with `refreshPluginCopy: true`. It asks Codex to accept the c
 
 ```bash
 bun "$PLUGIN_ROOT/skills/init/scripts/codex-setup.ts" --home "$HOME_DIR" --write
+```
+
+Under Codex, once `.codex/` is written, record that this agent's sessions open there, so Start and Discuss don't look for Claude Code. Under the other hosts skip it: sessions open in Claude Code until the operator chooses.
+
+```bash
+( cd "$HOME_DIR" && bun "$PLUGIN_ROOT/src/cli.ts" hosts use codex )
 ```
 
 Show the operator each line of `notes`, and `restore`, the line that puts the old files back, when the home had a `.codex/` before. Carry into Step 9 the home's `model` and `model_reasoning_effort`; if they can't use that model, help them choose another and set it in the home's config. If they once registered the agent's server globally (`codex mcp add agentlayer …`), remove that copy with `codex mcp remove agentlayer`.

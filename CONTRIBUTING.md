@@ -256,7 +256,7 @@ The core never imports an adapter (a test fails if it does); the CLI takes `LAUN
 
 | Drawer | Holds | Deleted |
 | --- | --- | --- |
-| `ledger/` | What can't be rebuilt: the job book's durable half, the decks, and `layout.json`, which the upgrade that moved a home writes last | Never; tracked in the home's git, its locks aside |
+| `ledger/` | What can't be rebuilt: the job book's durable half, the decks, `host.json`, the CLI `hosts use` chose to open sessions in, and `layout.json`, which the upgrade that moved a home writes last | Never; tracked in the home's git, its locks aside |
 | `cache/` | What its readers rebuild: the view, the lint report, the responsibility roots, the attention queues, App Store storefronts | Any time; the view comes back at the next tick, and until then the heartbeat reads off |
 | `live/` | What matters only while something runs or waits: the runner lock and the job book's live half (`heartbeat/`), a file per session, capture's queue and conversations, started prompts, run scratch, the sync lock | `heartbeat/runner.json`, `sessions/`, `prompts/`, `scratch/` and `sync.lock` when nothing runs; never `heartbeat/runs.json` or `capture/`, which hold events and captures still waiting |
 | `inbox/` | Events waiting for the next tick | Its events by the tick; `rejected/` by hand |

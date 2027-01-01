@@ -1,4 +1,4 @@
-import { FILES, SUBSCRIPTION_MARKER } from '@/config';
+import { FILES, homeLauncher, SUBSCRIPTION_MARKER } from '@/config';
 import { claudeProtocol } from '@/hosts/adapters/claude/protocol';
 import type { HostAdapter } from '@/hosts/contract';
 import { SKILL_PREFIX } from '@/hosts/dialect';
@@ -66,6 +66,7 @@ export const claudeHost: HostAdapter = {
     update: 'claude update'
   },
   skill: (name) => `${SKILL_PREFIX}${name}`,
+  session: { command: homeLauncher, notReady: () => null, takesAnyText: true },
   // Init enables the plugin in the home's Claude settings only when it runs under Claude Code.
   usedBy: (home) => {
     const enabled = readMergedSettings(home).merged.enabledPlugins;

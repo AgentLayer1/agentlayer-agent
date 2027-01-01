@@ -51,6 +51,9 @@ const secretsRoot = (): string => resolve(dataRoot(), 'secrets');
  */
 export const claudeSubscriptionOf = (home: string): string => resolve(dataDirOf(home), 'secrets', '.env.claude.json');
 
+/** Which host the operator opens a home's sessions in: written by `hosts use`, absent until they choose. */
+export const hostChoiceOf = (home: string): string => resolve(dataDirOf(home), 'ledger', 'host.json');
+
 /**
  * What starts Claude in a home: `agent` when it bills its own subscription (the shell launcher passes it as
  * `--settings`), else `claude`.

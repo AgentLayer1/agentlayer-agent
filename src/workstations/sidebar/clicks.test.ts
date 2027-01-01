@@ -73,7 +73,7 @@ test('opens a session only on a slash command it builds, and hands one with no l
   expect(startTalk('discuss', 'not-a-ref', []).status).toBe('failed');
   const discuss = startTalk('discuss', 'task:lo-1', []);
   expect(discuss.status).toBe('requested');
-  expect(discuss.line).toContain('talk-discuss-task-lo-1.prompt');
+  expect(discuss.line).toEndWith("&& claude -- '/agentlayer:discuss task:lo-1'");
 });
 
 test('opens only the home’s folder and its projects’', () => {

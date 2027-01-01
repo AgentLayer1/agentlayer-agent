@@ -1,3 +1,4 @@
+import type { StartCommand } from '@/hosts/contract';
 import type { Health } from '../../../mods/heartbeat/contract';
 import type { Group } from '../../../mods/shared/lanes';
 
@@ -269,10 +270,6 @@ export interface HomeEntry {
    * The home's folder, where a session the sidebar opens starts.
    */
   home: string;
-  /**
-   * The plugin's name, which prefixes its skills' slash commands.
-   */
-  plugin: string;
   name: string;
   emoji: string;
   /**
@@ -327,7 +324,11 @@ export interface HomeEntry {
    */
   cli: string;
   /**
-   * What starts Claude in this home: `agent` when it bills its own subscription, else `claude`.
+   * What starts a session in this home, in the host the operator chose.
    */
-  launcher: 'agent' | 'claude';
+  launcher: StartCommand;
+  /**
+   * What that host writes before one of the plugin's skills, such as `/agentlayer:`.
+   */
+  skill: string;
 }

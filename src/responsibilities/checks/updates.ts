@@ -21,7 +21,7 @@ const stepsFor = (install: Install, latest: string): string => {
     return [
       `This plugin is Codex's copy from the ${install.marketplace} marketplace.`,
       `1. Have me run \`codex plugin marketplace upgrade ${install.marketplace}\`, then \`codex plugin add ${pluginName()}@${install.marketplace}\`.`,
-      `2. Then a new Codex session from this home, and $upgrade there.`
+      `2. Then a new Codex session from this home, and $${pluginName()}:upgrade there.`
     ].join('\n');
   }
   if (install.kind === 'checkout' && install.fork) {

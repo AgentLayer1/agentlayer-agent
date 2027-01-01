@@ -26,7 +26,7 @@ describe("a release's card", () => {
   test("from Codex's copy, re-adds the plugin and runs the upgrade in a new session", () => {
     const { prompt } = releaseCard({ kind: 'codex', marketplace: 'agentlayer' }, '9.9.9');
     expect(prompt).toContain('codex plugin marketplace upgrade agentlayer');
-    expect(prompt).toContain('$upgrade');
+    expect(prompt).toContain('$agentlayer:upgrade');
   });
 
   test('from a fork, merges the upstream tag as a merge commit, gates it, and leaves the push to the operator', () => {

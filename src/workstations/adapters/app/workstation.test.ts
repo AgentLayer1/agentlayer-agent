@@ -58,6 +58,14 @@ test('a Start the app couldn’t open says why and leaves every item it took wai
   expect(states()).toEqual(['waiting', 'waiting']);
 });
 
+test('an app from before it could start Codex says to update it', () => {
+  standIn('echo "Oppi starts only agent or claude." >&2; exit 1');
+  const open = (): string => appWorkstation.start?.({ home: '/home/ada', prompt: 'x', launcher: 'codex', title: 'x' }) ?? '';
+  expect(open).toThrow('Update Oppi for Mac, then try again.');
+  standIn('echo "cmux is closed." >&2; exit 1');
+  expect(open).toThrow(/^cmux is closed\.$/);
+});
+
 test('outside the app it reaches nothing, so the command to run is handed back', () => {
   expect(appWorkstation.isHere({})).toBe(false);
   expect(appWorkstation.isHere({ AGENTLAYER_APP: join(dir, 'Gone.app') }), 'the app was moved or deleted since').toBe(false);
