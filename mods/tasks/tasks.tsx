@@ -4,7 +4,7 @@ import type { EngineInterface, On } from 'claude-code';
 import type { TaskCard } from '../types';
 
 import { TASKS_FEATURE } from '../shared/catalog';
-import { cliArgv, cliError } from '../shared/cli';
+import { runCli } from '../shared/run-cli';
 import { PRIORITY_COLORS } from '../shared/priority';
 import { MAY_HOLD_ID, linkTaskIds } from './link';
 import type { TaskFile, TaskRow, Verb } from './task';
@@ -32,17 +32,6 @@ let cache: { readAt: number; tasks: Promise<readonly TaskRow[]> } | undefined;
 let known: readonly TaskRow[] = [];
 let hrefs: ReadonlyMap<string, string> = new Map();
 let timeZone: Promise<string | undefined> | undefined;
-
-// The session root, not its cwd: a shell `cd` in a turn moves the cwd out of the home.
-async function runCli($: EngineInterface, args: readonly string[]): Promise<string> {
-  const { exitCode, stdout, stderr } = await $.process.run(cliArgv($.plugin.root, args), {
-    cwd: await $.session.root()
-  });
-  if (exitCode !== 0) {
-    throw cliError(stderr, args, exitCode);
-  }
-  return stdout;
-}
 
 async function tasksAt($: EngineInterface): Promise<readonly TaskRow[]> {
   const now = await $.clock.now();

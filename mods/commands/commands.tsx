@@ -4,24 +4,13 @@ import type { EngineInterface, On } from 'claude-code';
 import type { AgendaItem, TodayView } from '../types';
 
 import { COMMANDS_FEATURE } from '../shared/catalog';
-import { cliArgv, cliError } from '../shared/cli';
+import { runCli } from '../shared/run-cli';
 import { PRIORITY_COLORS } from '../shared/priority';
 import type { TaskFrontmatter } from './today';
 import { STALE_SYNC_HOURS, buildToday, formatAge, parseEmoji, summarize } from './today';
 
 const todayBand = atom({ plugin: 'agentlayer', key: 'todayBand' } as const, null);
 const sessionBand = atom({ plugin: 'agentlayer', key: 'sessionBand' } as const, null);
-
-// The session root, not its cwd: a shell `cd` in a turn moves the cwd out of the home.
-async function runCli($: EngineInterface, args: readonly string[]): Promise<string> {
-  const { exitCode, stdout, stderr } = await $.process.run(cliArgv($.plugin.root, args), {
-    cwd: await $.session.root()
-  });
-  if (exitCode !== 0) {
-    throw cliError(stderr, args, exitCode);
-  }
-  return stdout;
-}
 
 async function readTasks($: EngineInterface): Promise<TaskFrontmatter[]> {
   return JSON.parse(await runCli($, ['task', 'query'])) as TaskFrontmatter[];
@@ -31,7 +20,7 @@ async function captureAs($: EngineInterface, kind: 'inbox' | 'feedback', text: s
   if (!text.trim()) {
     return { text: `Usage: /${kind === 'inbox' ? 'capture' : 'lesson'} <text>` };
   }
-  const result = JSON.parse(await runCli($, ['capture', text, `--kind=${kind}`])) as {
+  const result = JSON.parse(await runCli($, ['capture', '--stdin', `--kind=${kind}`], { stdin: text })) as {
     relPath: string;
     duplicate: boolean;
   };
