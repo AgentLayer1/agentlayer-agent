@@ -192,6 +192,8 @@ export const mkdirSync = (path: string, options?: fs.MakeDirectoryOptions): stri
 
 export const mkdtempSync = (prefix: string): string => fs.mkdtempSync(writable(prefix));
 
+export const linkSync = (from: string, to: string): void => fs.linkSync(from, replaceable(to));
+
 export const symlinkSync = (target: string, path: string, type?: fs.symlink.Type): void =>
   fs.symlinkSync(target, replaceable(path), type);
 

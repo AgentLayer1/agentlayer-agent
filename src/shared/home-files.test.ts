@@ -84,6 +84,7 @@ describe('a link in the home never carries a write out of it', () => {
       cpSync: [(at) => homeFiles.cpSync(own, at)],
       mkdirSync: [(at) => homeFiles.mkdirSync(`${at}-new`)],
       mkdtempSync: [(at) => homeFiles.mkdtempSync(at)],
+      linkSync: [(at) => homeFiles.linkSync(own, `${at}-new`)],
       symlinkSync: [(at) => homeFiles.symlinkSync(own, `${at}-new`)],
       renameSync: [(at) => homeFiles.renameSync(own, at), (at) => homeFiles.renameSync(at, own)],
       rmSync: [(at) => homeFiles.rmSync(at, { recursive: true, force: true })],

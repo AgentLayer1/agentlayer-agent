@@ -84,6 +84,48 @@ export interface SessionStart {
   takesAnyText: boolean;
 }
 
+export type EngineContent =
+  | { readonly type: 'text'; readonly text: string }
+  | { readonly type: 'image'; readonly dataUrl: string };
+
+export interface EngineTool {
+  readonly name: string;
+  readonly description: string;
+  readonly inputSchema: Readonly<Record<string, unknown>>;
+  /** One of the plugin's own, which the operator may have turned off in the host. */
+  readonly isPlugins: boolean;
+}
+
+export interface EngineJob {
+  /** The whole of what the job is told. */
+  readonly brief: string;
+  /** A Claude model the job asked for, read as how hard to think; absent for the home's own setting. */
+  readonly model?: string;
+  readonly tools: readonly EngineTool[];
+  /** Carries out a call the model made, or refuses it. Called one at a time. */
+  readonly answer: (
+    tool: string,
+    input: unknown
+  ) => Promise<{ readonly content: readonly EngineContent[]; readonly ok: boolean }>;
+}
+
+/** How a job ended, as the tick reads it: `answer` when it finished, any other reason when it was cut short. */
+export interface EngineEnd {
+  readonly reason: string;
+  readonly answer: string;
+}
+
+export interface EngineRun {
+  /** Resolves once the job is over and its helpers are gone; never rejects. */
+  readonly ended: Promise<EngineEnd>;
+  readonly stop: (reason: string) => void;
+}
+
+/** What carries out a heartbeat's jobs for a host whose sessions the heartbeat can't live in. */
+export interface Engine {
+  readonly start: (home: string, job: EngineJob) => EngineRun;
+}
+
 export interface HostFloor {
   /**
    * The command that runs the host, when it differs from the host's name.
@@ -222,6 +264,10 @@ export interface HostAdapter {
    * How a session opens on this host; absent on one the operator can't choose to open sessions in.
    */
   session?: SessionStart;
+  /**
+   * Runs the heartbeat's jobs here; absent on a host with none, and on Claude Code, whose own tab does it.
+   */
+  engine?: Engine;
   skill: SkillCommand;
   /**
    * Problems in the home's wiring for this host, one line each, naming skills the session host's way.

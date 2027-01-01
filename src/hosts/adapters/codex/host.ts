@@ -1,5 +1,6 @@
 import { AGENT_STARTS, agentCommand } from '@/hosts/adapters/claude/launcher';
 import { claudeProtocol } from '@/hosts/adapters/claude/protocol';
+import { codexEngine } from '@/hosts/adapters/codex/engine';
 import { FOLDERS, staticContextFiles } from '@/config';
 import { codexAccountOf, isCodexAccount } from '@/home/codex-account';
 import { CLAUDE_CODE_ONLY, resultReply, type HostAdapter } from '@/hosts/contract';
@@ -229,6 +230,7 @@ export const codexHost = {
     // skill a `$name` in it names.
     takesAnyText: false
   },
+  engine: codexEngine(),
   homeIssues: (home, skill) => {
     const wiredFor = valueAt(homeConfig(home), 'mcp_servers', pluginName(), 'env', 'AGENT_HOME');
     return typeof wiredFor !== 'string' || existingTarget(wiredFor) === existingTarget(home)

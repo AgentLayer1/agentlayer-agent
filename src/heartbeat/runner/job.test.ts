@@ -1,0 +1,196 @@
+import { FILES, FOLDERS, MCP_PREFIX } from '@/config';
+import { codexEngine } from '@/hosts/adapters/codex/engine';
+import type { FakeScript } from '../../../test/codex/fake';
+import { codexHost } from '@/hosts/adapters/codex/host';
+import type { EngineJob, HostAdapter } from '@/hosts/contract';
+import { valueAt } from '@/shared/json-block';
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import type { Run } from '../../../mods/types';
+import { startJob, type JobDeps } from './job';
+
+const ROOT = realpathSync(mkdtempSync(join(tmpdir(), 'runner-job-')));
+const note = (name: string): string => join(FOLDERS.HOME, 'notes', name);
+const SETTINGS = join(FOLDERS.HOME, '.claude', 'settings.json');
+
+beforeAll(() => {
+  [dirname(note('x')), dirname(SETTINGS)].forEach((folder) => mkdirSync(folder, { recursive: true }));
+  writeFileSync(note('open.md'), 'first\nsecond\nthird');
+  writeFileSync(note('closed.md'), 'a secret');
+  symlinkSync(note('closed.md'), note('link.md'));
+  writeFileSync(FILES.SOUL, 'You are Nova, who likes figs.');
+  writeFileSync(
+    SETTINGS,
+    JSON.stringify({ permissions: { deny: ['Read(./notes/closed.md)'], ask: [`${MCP_PREFIX}capture`] } })
+  );
+});
+afterAll(() => {
+  [ROOT, dirname(note('x')), SETTINGS, FILES.SOUL].forEach((path) => rmSync(path, { recursive: true, force: true }));
+});
+
+const runOf = (tools: string[], more: Partial<Run> = {}): Run => ({
+  id: 'tidy-1',
+  job: 'tidy',
+  kind: 'agent',
+  deadlineAt: new Date(Date.now() + 60_000).toISOString(),
+  runner: 'r',
+  agent: { type: 'agentlayer:resp-tidy', register: { name: 'resp-tidy', description: '', prompt: 'You tidy.', tools } },
+  prompt: 'Tidy the notes.',
+  policy: { tools, shell: 'none', commands: [], writes: [], answersDialogs: true },
+  ...more
+});
+
+// A plugin server that says which tool it was asked for.
+const SERVER = `
+  require('node:readline').createInterface({ input: process.stdin }).on('line', (line) => {
+    const { id, method, params } = JSON.parse(line);
+    if (id === undefined) return;
+    const names = ['task_query', 'capture', 'proposal_add'];
+    const result = method === 'tools/list'
+      ? { tools: names.map((name) => ({ name, description: name, inputSchema: { type: 'object' } })) }
+      : method === 'tools/call' ? { content: [{ type: 'text', text: 'ran ' + params.name }] } : {};
+    console.log(JSON.stringify({ id, result }));
+  });
+`;
+
+interface Said {
+  readonly text: string;
+  readonly ok: boolean;
+}
+
+/** Starts a run whose engine makes `calls`, and returns what each was told and what the job was given. */
+const play = async (run: Run, calls: [string, object][], deps: Partial<JobDeps> = {}) => {
+  const given: EngineJob[] = [];
+  const said: Said[] = [];
+  const host: HostAdapter = {
+    ...codexHost,
+    engine: {
+      start: (_home, job) => {
+        given.push(job);
+        const ended = calls
+          .reduce(async (before, [tool, input]) => {
+            await before;
+            const { content, ok } = await job.answer(tool, input);
+            said.push({ text: content.map((item) => (item.type === 'text' ? item.text : item.dataUrl)).join(), ok });
+          }, Promise.resolve())
+          .then(() => ({ reason: 'answer', answer: 'quiet: nothing' }));
+        return { ended, stop: () => undefined };
+      }
+    }
+  };
+  const end = await startJob(run, {
+    host,
+    holds: () => true,
+    now: Date.now,
+    server: [process.execPath, '-e', SERVER],
+    ...deps
+  }).ended;
+  return { end, said, job: given[0] };
+};
+
+const own = (name: string): string => `${MCP_PREFIX}${name}`;
+
+describe('a job on another engine', () => {
+  test('gets its tools by plain names, and runs the plugin’s own through its server', async () => {
+    const { said, job, end } = await play(runOf([own('task_query'), 'Read', 'ToolSearch']), [['task_query', {}]]);
+    expect(job?.tools.map(({ name }) => name)).toEqual(['task_query', 'Read']);
+    expect(said).toEqual([{ text: 'ran task_query', ok: true }]);
+    expect(end.reason).toBe('answer');
+  });
+
+  test('reads a file in parts, and nothing the home’s rules block, however it is named', async () => {
+    const { said } = await play(runOf(['Read']), [
+      ['Read', { file_path: note('open.md'), offset: 2, limit: 1 }],
+      ['Read', { file_path: note('closed.md') }],
+      ['Read', { file_path: note('link.md') }],
+      ['Read', { file_path: join(FOLDERS.HOME, 'notes', '..', 'notes', 'closed.md') }],
+      ['Read', { file_path: note('none.md') }]
+    ]);
+    expect(said[0]).toEqual({ text: 'second\n[Lines 2 to 2 of 3. Read on with offset 3.]', ok: true });
+    expect(said.slice(1).map(({ ok }) => ok)).toEqual([false, false, false, false]);
+    expect(JSON.stringify(said)).not.toContain('a secret');
+  });
+
+  test('is refused what isn’t its own, what the home asks about, and another job’s name on a card', async () => {
+    const run = runOf([own('capture'), own('proposal_add')]);
+    const { said } = await play(run, [
+      ['task_query', {}],
+      ['capture', {}],
+      ['proposal_add', { responsibility: 'other' }],
+      ['proposal_add', { responsibility: 'tidy' }]
+    ]);
+    expect(said.map(({ ok }) => ok)).toEqual([false, false, false, true]);
+    expect(said[1]?.text).toContain('nobody is here to answer');
+  });
+
+  test('is refused everything once the lock is lost or its time is up', async () => {
+    const lost = await play(runOf([own('task_query')]), [['task_query', {}]], { holds: () => false });
+    expect(lost.said[0]?.text).toContain('no longer holds');
+    const late = runOf([own('task_query')], { deadlineAt: new Date(Date.now() - 1).toISOString() });
+    expect((await play(late, [['task_query', {}]])).said[0]?.text).toContain('deadline');
+  });
+
+  test('ends at once, naming it, when it needs a tool that can’t run here', async () => {
+    const { end, job } = await play(runOf([own('task_query'), 'mcp__linear__search']), []);
+    expect(end).toEqual({
+      reason: 'answer',
+      answer: "needs-you: this job uses mcp__linear__search, which it can't on Codex"
+    });
+    expect(job).toBeUndefined();
+  });
+
+  test('is told who the agent is, unless the job must not know', async () => {
+    expect((await play(runOf([own('task_query')]), [])).job?.brief).toContain('likes figs');
+    const register = { name: 'scout', description: '', prompt: 'You scout.', tools: [], omitClaudeMd: true };
+    const { job } = await play(runOf([own('task_query')], { agent: { type: 'agentlayer:scout', register } }), []);
+    expect(job?.brief).toContain('You scout.');
+    expect(job?.brief).not.toContain('likes figs');
+  });
+
+  test('stops its helpers when it is told to stop before it began', async () => {
+    const job = startJob(runOf([own('task_query')]), {
+      host: codexHost,
+      holds: () => true,
+      now: Date.now,
+      server: [process.execPath, '-e', 'setInterval(() => {}, 1000)']
+    });
+    job.stop('off');
+    expect(await job.ended).toEqual({ reason: 'off', answer: '' });
+  });
+});
+
+test('with the plugin’s real server, a job lists the tasks and reads one file', async () => {
+  const heardAt = join(ROOT, 'heard');
+  const script: FakeScript = {
+    calls: [
+      { tool: 'task_query', arguments: {} },
+      { tool: 'Read', arguments: { file_path: note('open.md') } }
+    ],
+    end: { status: 'completed', text: 'quiet: read both' }
+  };
+  const fake = resolve(import.meta.dir, '../../../test/codex/fake.ts');
+  const host = { ...codexHost, engine: codexEngine([process.execPath, fake, JSON.stringify(script), heardAt]) };
+  const { ended } = startJob(runOf([own('task_query'), 'Read']), { host, holds: () => true, now: Date.now });
+  expect(await ended).toEqual({ reason: 'answer', answer: 'quiet: read both' });
+  expect(existsSync(heardAt)).toBe(true);
+  const results = readFileSync(heardAt, 'utf-8')
+    .trim()
+    .split('\n')
+    .map((line): unknown => valueAt(JSON.parse(line), 'result'))
+    .filter(Boolean);
+  expect(results).toMatchObject([
+    { success: true },
+    { success: true, contentItems: [{ text: 'first\nsecond\nthird' }] }
+  ]);
+}, 30_000);

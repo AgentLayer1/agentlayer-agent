@@ -250,6 +250,8 @@ Responsibility commands:
 
 Heartbeat commands:
   heartbeat tick [--checks]         One heartbeat: decide, start what may start, write the book and the view (cron, the Mac app or the runner tab; the runner pipes what it saw on stdin). --checks says no model will ever run here, so work that needs one is passed over
+  heartbeat run --engine=codex [--every=55m] [--id=ID]
+                                    Be the home's runner in this terminal, its jobs' AI work done by Codex on your ChatGPT plan, until Ctrl-C
   heartbeat off                     Say the ticks stop on purpose, for whatever ticked with no runner
   heartbeat status [--json]         The heartbeat's view, built now: its health, the runner, what runs and waits, what comes next, today's counts
   heartbeat emit <kind> [--job=<name>] [--data key=value ...]

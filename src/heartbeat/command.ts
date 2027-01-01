@@ -3,15 +3,19 @@ import { redrawHome } from '@/workstations/sidebar/feed';
 import { FILES } from '@/config';
 import { nowISO } from '@/shared/date';
 import { CLI_COMMAND } from '@/shared/naming';
+import { flagOf } from '@/shared/utils';
+import { HOSTS } from '@/hosts/registry';
+import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { checkEvent, emitEvent, newEventId, type EventValue } from './inbox';
 import { oldLayout, parseSeen, tick, turnOff, viewNow } from './tick';
-import { HEALTH, healthOf } from '../../mods/heartbeat/contract';
+import { DEFAULT_EVERY_MINUTES, HEALTH, healthOf, parseEvery } from '../../mods/heartbeat/contract';
 import { readView, type HeartbeatView } from './view';
 
 const USAGE = [
   `Usage: ${CLI_COMMAND} heartbeat <command>`,
   `  tick [--checks]                            One heartbeat: decide, start what may start, write the book and the view; a runner pipes what it saw on stdin, and --checks says no model will ever run here`,
+  `  run --engine=codex [--every=55m] [--id=ID]  Be this home's runner here, its jobs' AI work on Codex, until Ctrl-C; --id starts the runner's token, for what started it to know its own`,
   `  off                                        Say the ticks stop on purpose, for whatever ticked with no runner`,
   `  status [--json]                            The heartbeat's view, built now: its health, the runner, what runs and waits, what comes next`,
   `  emit <kind> [--job=<name>] [--data key=value ...]   Put an event in the heartbeat's inbox`
@@ -152,6 +156,29 @@ const emit = (args: readonly string[]): number => {
   return 0;
 };
 
+const RUNNER_ID = /^[\w-]{1,64}$/;
+
+const run = async (args: readonly string[]): Promise<number> => {
+  const [engine, every, id = randomUUID()] = ['engine', 'every', 'id'].map((name) => flagOf(args, name));
+  const host = HOSTS.find((each) => each.engine && each.name === engine);
+  const minutes = every === undefined ? DEFAULT_EVERY_MINUTES : parseEvery(every);
+  const problem = !existsSync(FILES.LAYOUT)
+    ? oldLayout()
+    : !host
+      ? `--engine takes ${HOSTS.flatMap((each) => (each.engine ? [each.name] : [])).join(' or ')}.`
+      : typeof minutes === 'string'
+        ? minutes
+        : RUNNER_ID.test(id)
+          ? null
+          : '--id takes letters, digits, - and _.';
+  if (problem !== null || !host || typeof minutes === 'string') {
+    console.error(problem);
+    return 1;
+  }
+  const { runHere } = await import('./runner/run');
+  return runHere({ host, id, every: minutes });
+};
+
 /**
  * `heartbeat …`: the CLI that keeps the home's work coming. Returns the process exit code.
  */
@@ -161,6 +188,9 @@ export const runHeartbeatCommand = (command: string | undefined, args: readonly 
   }
   if (command === 'tick') {
     return runTick(args);
+  }
+  if (command === 'run') {
+    return run(args);
   }
   if (command === 'off') {
     return orSay(() => turnOff(redrawHome));
