@@ -27,6 +27,13 @@ if (!existsSync(prompt) || refs.length < 2 || !Number.isInteger(runs) || runs < 
   process.exit(2);
 }
 
+if (!Bun.which('claude')) {
+  console.error(
+    'The replay asks Claude Code each time, and it is not installed here. Leave this check out of the report, and say so.'
+  );
+  process.exit(3);
+}
+
 const TOKENS: Readonly<Record<string, string>> = {
   AGENT_NAME: DEFAULT_AGENT_NAME,
   AGENT_EMOJI: DEFAULT_AGENT_EMOJI,

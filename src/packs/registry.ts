@@ -32,6 +32,8 @@ export interface Probe {
   /** The connections each pack's own code finds: GitHub tokens, databases, helpdesk logins. */
   connections: Readonly<Record<'github' | 'database' | 'helpdesk', number>>;
   mcpServers: readonly string[];
+  /** The servers the home's Codex wiring registers. */
+  codexServers: readonly string[];
   /** True when a path under the home exists. */
   exists: (path: string) => boolean;
   /** Each finances entity, and whether a company one lists its accounts. */
@@ -376,12 +378,16 @@ export const PACKS = {
     blurb: "another service's MCP server, behind a hardened wrapper in .mcp.json",
     walk: 'remote-mcp',
     removable: false,
-    parts: (probe) => [
-      {
-        label: 'a server in .mcp.json',
-        ok: probe.mcpServers.some((name) => !PACK_SERVERS.includes(name))
-      }
-    ]
+    parts: ({ mcpServers, codexServers, hosts }) => {
+      const own = mcpServers.filter((name) => !PACK_SERVERS.includes(name));
+      const unwired = own.filter((name) => !codexServers.includes(name));
+      return [
+        { label: 'a server in .mcp.json', ok: own.length > 0 },
+        ...(hosts.codex.wired && own.length > 0
+          ? [{ label: `in Codex too${unwired.length > 0 ? ` (not yet: ${unwired.join(', ')})` : ''}`, ok: unwired.length === 0 }]
+          : [])
+      ];
+    }
   },
   claudeAccount: {
     label: 'Claude account',

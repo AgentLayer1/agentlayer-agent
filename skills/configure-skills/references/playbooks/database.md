@@ -35,7 +35,7 @@ Each line is a Postgres connection string, e.g.:
   AGENT_DB_APP=postgres://user:pass@localhost:5432/app_dev
 
 Add these lines in <HOME>/.state/secrets/.env — never paste them into chat.
-Relaunch Claude Code, then run database_list to confirm the agent sees them.
+Start a new session, then run database_list to confirm the agent sees them.
 Add more connections any time by re-running this walk.
 ```
 

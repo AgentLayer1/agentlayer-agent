@@ -104,6 +104,31 @@ describe('footprint', () => {
     ]);
   });
 
+  test('the fixed copy Codex agents run is listed from any copy, goes with the last agent, and takes its folder only when alone', () => {
+    const { dirs, write, agent, gather } = machine();
+    const ada = agent('Ada');
+    const root = join(dirs.state, PLUGIN);
+    write(join(root, 'plugin', '.claude-plugin', 'plugin.json'), { name: PLUGIN, version: '9.9.9' });
+    write(join(root, 'plugin.json'), { marketplace: 'acme', version: '9.9.9' });
+    mkdirSync(dirname(join(root, 'plugin', PLAYBOOK)), { recursive: true });
+    copyFileSync(join(dirs.plugin, PLAYBOOK), join(root, 'plugin', PLAYBOOK));
+    const mine = (query: { home?: string } = {}, plugin = dirs.plugin) =>
+      gatherFootprint({ dirs: { ...dirs, plugin }, ...query }).items.filter(({ path }) => path.startsWith(root));
+    const gone = [`rm -rf '${join(root, 'plugin')}'`, `rm -rf '${join(root, 'plugin.json')}'`];
+    expect(mine()).toMatchObject([
+      { id: 'codex-plugin-copy', group: GROUPS.SHARED, removal: { commands: [...gone, `rmdir '${root}'`] } }
+    ]);
+    expect(mine({}, join(root, 'plugin')), 'last of all when the list runs from it').toMatchObject([
+      { id: 'codex-plugin-copy', group: GROUPS.PLUGIN }
+    ]);
+    const nova = agent('Nova');
+    expect(mine({ home: ada }), 'another agent still runs from it').toEqual([]);
+    expect(gather().homes).toContain(nova);
+    mkdirSync(join(root, 'Documents-Agents-Kim.git'));
+    expect(mine().find(({ id }) => id === 'codex-plugin-copy')).toMatchObject({ removal: { commands: gone } });
+    expect(mine().map(({ id }) => id)).toContain('history-root');
+  });
+
   test('each agent comes with its own items, its folder last, before anything shared', () => {
     const { dirs, write, agent, gather } = machine();
     const ada = agent('Ada');

@@ -16,6 +16,7 @@ import { dataDirOf } from '@/shared/naming';
 import { isInside, isOwnFile, resolvedPath, samePath } from '@/shared/paths';
 import { listDirs } from '@/shared/text';
 import { countOf } from '@/shared/utils';
+import { pluginCopyOf } from '@/upgrade/plugin-copy';
 import { claudeMarketplaces } from './claude';
 import {
   deleteCommand,
@@ -30,6 +31,10 @@ import {
   type FootprintItem,
   type Machine
 } from './items';
+
+/** Everything of the fixed copy Codex marketplace installs run from: the folder, its record, and what a cut-off update left. */
+const fixedCopyNames = (root: string): string[] =>
+  existsSync(root) ? readdirSync(root).filter((name) => /^plugin(\.|$)/.test(name)) : [];
 
 const history = (machine: Machine): FootprintItem[] => {
   const { dirs, plugin } = machine;
@@ -86,7 +91,7 @@ const history = (machine: Machine): FootprintItem[] => {
     ...own,
     ...orphans,
     // Left behind, so it comes after the histories inside it: it goes only once they have.
-    ...when(existsSync(root), {
+    ...when(existsSync(root) && readdirSync(root).length !== (fixedCopyNames(root).length || -1), {
       id: 'history-root',
       group: GROUPS.LEFTOVER,
       area: 'History',
@@ -260,10 +265,35 @@ const pluginFolders = (machine: Machine): string[] => {
   ].filter((folder) => existsSync(folder) && isPluginCopy(folder, plugin));
   const candidates = [...(existsSync(dirs.plugin) ? [dirs.plugin] : []), ...elsewhere]
     .map(resolvedPath)
-    .filter((folder) => !hostCopies.some((host) => isInside(folder, resolvedPath(host), dirs.platform)));
+    .filter((folder) => !hostCopies.some((host) => isInside(folder, resolvedPath(host), dirs.platform)))
+    .filter((folder) => !samePath(folder, resolvedPath(pluginCopyOf(dirs.user)), dirs.platform));
   return candidates.filter(
     (folder, index) => candidates.findIndex((other) => samePath(other, folder, dirs.platform)) === index
   );
+};
+
+/** Listed whichever copy this list runs from, since no host's own records name it. */
+const fixedCopy = (machine: Machine): FootprintItem[] => {
+  const { platform, user } = machine.dirs;
+  const copy = pluginCopyOf(user);
+  const root = dirname(copy);
+  const names = fixedCopyNames(root);
+  const isAlone = names.length > 0 && readdirSync(root).length === names.length;
+  return when(names.length > 0, {
+    id: 'codex-plugin-copy',
+    group: GROUPS.SHARED,
+    area: 'Codex',
+    title: 'The copy of the plugin your agents run, with Chromium',
+    why: 'Codex deletes a plugin’s folder when it updates it, so the agents run from this copy, with the plugin’s packages inside.',
+    path: copy,
+    removal: {
+      kind: 'command',
+      commands: [
+        ...names.map((name) => deleteCommand(join(root, name), platform)),
+        ...(isAlone ? [deleteEmptyCommand(root, platform)] : [])
+      ]
+    }
+  });
 };
 
 const pluginItems = (machine: Machine): FootprintItem[] =>
@@ -338,6 +368,7 @@ export const machineItems = (machine: Machine): FootprintItem[] => [
   ...history(machine),
   ...xcode(machine),
   ...macApp(machine),
+  ...fixedCopy(machine),
   ...pluginItems(machine),
   ...cmux(machine),
   ...shellFunction(machine),

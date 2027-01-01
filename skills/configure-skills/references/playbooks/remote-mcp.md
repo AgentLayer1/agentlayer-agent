@@ -44,4 +44,5 @@ For third-party **remote** MCP servers (an `https://…` endpoint authenticated 
 
 4. Parse-check the result (`bun -e 'JSON.parse(...)'` — silent parsers fake green).
 5. Tool permissions, if the operator wants any pre-granted, use the plain `mcp__<server-name>__<tool>` form (§E) — HOME-registered servers don't get the plugin namespace prefix.
-6. Restart Claude Code sessions to pick the server up. If the token line isn't filled yet, the server shows as failed in `/mcp` with the stderr message above — expected, harmless, and exactly the failure mode the wrapper guarantees.
+6. **On a home wired for Codex** (`.codex/hooks.json` exists), record the operator's yes. Claude Code asks about a new server itself; Codex never does, so the home passes on only an approved one. Ask once: "Let this agent use `<server-name>` (`<REMOTE_URL>`)?" On a yes, add the name to `enabledMcpjsonServers` in `$SETTINGS_FILE`, the key Claude Code keeps the same answer in, then call `codex_setup` and check that its report's `profile.servers` lists it. A no leaves it out of Codex.
+7. Start a new session to pick the server up. If the token line isn't filled yet, the server shows as failed in `/mcp` with the stderr message above — expected, harmless, and exactly the failure mode the wrapper guarantees.

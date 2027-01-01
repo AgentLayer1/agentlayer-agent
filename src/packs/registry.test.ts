@@ -13,6 +13,7 @@ const probe = (extra: Partial<Probe> = {}): Probe => ({
   signedIn: new Set(),
   connections: { github: 0, database: 0, helpdesk: 0 },
   mcpServers: [],
+  codexServers: [],
   exists: () => false,
   finances: [],
   macos: true,
@@ -222,6 +223,10 @@ describe('statusOf', () => {
   test("a pack's own MCP server is not one of the operator's remote servers", () => {
     expect(statusOf('mcp', probe({ mcpServers: ['xcode'] })).state).toBe(PackState.New);
     expect(statusOf('mcp', probe({ mcpServers: ['xcode', 'linear'] })).state).toBe(PackState.Ready);
+    const hosts = { ...probe().hosts, codex: { installed: true, wired: true } };
+    const onCodex = (codexServers: string[]) => statusOf('mcp', probe({ mcpServers: ['xcode', 'linear'], codexServers, hosts }));
+    expect(onCodex([]).state, 'Codex runs only the servers its own config names').toBe(PackState.Partial);
+    expect(onCodex(['linear']).state).toBe(PackState.Ready);
   });
 });
 

@@ -1,8 +1,8 @@
 import { afterAll, expect, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, dirname, join } from 'node:path';
 
 const SCRIPT = join(import.meta.dir, 'replay.ts');
 const dirs: string[] = [];
@@ -14,15 +14,16 @@ test("builds a home per ref from that ref's templates, and a run script whose an
   const work = mkdtempSync(join(tmpdir(), 'replay-test-'));
   dirs.push(work);
   writeFileSync(join(work, 'prompt.txt'), 'What should I check next?\n');
-  const proc = spawnSync(process.execPath, [
-    SCRIPT,
-    '--prompt',
-    join(work, 'prompt.txt'),
-    '--refs',
-    'HEAD,HEAD',
-    '--runs',
-    '2'
-  ]);
+  const replay = (path: string) =>
+    spawnSync(process.execPath, [SCRIPT, '--prompt', join(work, 'prompt.txt'), '--refs', 'HEAD,HEAD', '--runs', '2'], {
+      env: { ...process.env, PATH: path }
+    });
+  const system = [dirname(Bun.which('git') ?? ''), '/usr/bin', '/bin'].join(delimiter);
+  const bin = join(work, 'bin');
+  mkdirSync(bin);
+  expect(replay(bin).stderr.toString(), 'no Claude Code here').toContain('not installed here');
+  writeFileSync(join(bin, 'claude'), '#!/bin/sh\n', { mode: 0o755 });
+  const proc = replay([bin, system].join(delimiter));
   expect(proc.status).toBe(0);
   const { root, answers } = JSON.parse(proc.stdout.toString()) as { root: string; answers: number };
   dirs.push(root);

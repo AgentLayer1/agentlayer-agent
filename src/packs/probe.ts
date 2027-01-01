@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { listSecretEntries } from '@/config';
@@ -15,7 +15,7 @@ import {
   isStorable,
   secretStatus
 } from '@/shared/env';
-import { isRecord, stringsOf } from '@/shared/json-block';
+import { isRecord, stringsOf, valueAt } from '@/shared/json-block';
 import { macApps } from '@/shared/mac-app';
 import { listMarkdown, readText } from '@/shared/text';
 import { runVersion } from '@/upgrade/hosts';
@@ -37,6 +37,15 @@ const financeEntities = (home: string): Probe['finances'] => {
       accounts: ACCOUNTS.test(text)
     };
   });
+};
+
+const codexServersOf = (home: string): string[] => {
+  try {
+    const servers = valueAt(Bun.TOML.parse(readFileSync(join(home, '.codex', 'config.toml'), 'utf-8')), 'mcp_servers');
+    return isRecord(servers) ? Object.keys(servers) : [];
+  } catch {
+    return [];
+  }
 };
 
 /** Everything the pack detectors read, from this home's settings (both layers, as Claude Code merges them), files and secret store. */
@@ -65,6 +74,7 @@ export const readProbe = (home: string, userDir = homedir()): Probe => {
       helpdesk: connectors().length
     },
     mcpServers: isRecord(servers) ? Object.keys(servers) : [],
+    codexServers: codexServersOf(home),
     exists: (path) => existsSync(join(home, path)),
     finances: financeEntities(home),
     macos,

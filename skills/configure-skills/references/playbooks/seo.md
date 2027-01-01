@@ -42,7 +42,7 @@ If yes:
   3. **Credentials** → **Create Credentials** → **OAuth client ID** → application type **Desktop app** → Create → download the JSON.
   4. Move the file to `$HOME_DIR/.state/secrets/google/google-oauth-client.json` (`mkdir -p` the dir if missing).
   5. Set `GSC_SITE_URL` in `$SETTINGS_FILE` env block via editor.
-  6. Inside Claude Code (after relaunch), run `mcp__plugin_agentlayer_agent__google_auth`. A browser tab opens, the user grants access, the refresh token is minted and persisted alongside the client JSON.
+  6. In a new session, run `mcp__plugin_agentlayer_agent__google_auth`. A browser tab opens, the user grants access, the refresh token is minted and persisted alongside the client JSON.
 
   After that, all `gsc_*` and `page_speed_*` tools work without re-prompting.
 
