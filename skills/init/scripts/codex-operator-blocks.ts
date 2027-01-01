@@ -74,3 +74,47 @@ export const carriedBlocks = (
   const carries = (glob: string): boolean => safe.includes(glob) || apart(glob);
   return { carried: open.filter(carries), leftOut: open.filter((glob) => !carries(glob)) };
 };
+
+const STAGES = ['local', 'dev', 'development', 'preview', 'prod', 'production', 'staging', 'test'];
+const LOCAL_ENV = STAGES.filter((stage) => stage !== 'local').map((stage) => `.env.${stage}.local`);
+/** The names behind each wildcard a home blocks. Private keys only: a certificate is public, and macOS keeps its own in `cert.pem`. */
+const USUAL_NAMES: Record<string, string[]> = {
+  '.env.*': [...STAGES.map((stage) => `.env.${stage}`), ...LOCAL_ENV],
+  '.env.*.local': LOCAL_ENV,
+  '*.env': STAGES.map((stage) => `${stage}.env`),
+  '*.pem': ['key.pem', 'private.pem', 'private-key.pem', 'private_key.pem', 'privkey.pem', 'client-key.pem', 'server-key.pem'],
+  '*.key': ['ca.key', 'client.key', 'private.key', 'server.key', 'ssl.key', 'tls.key']
+};
+const PLAIN_NAMES = new Set(['secrets', 'credentials', '.env', ...Object.values(USUAL_NAMES).flat()]);
+
+/**
+ * The same blocks, in the one form that leaves ordinary folders deletable on macOS. To stop a blocked file being moved
+ * out from under its pattern, Codex there forbids deleting or renaming every folder the pattern could lie in: for a
+ * `*.pem` at any depth every folder of the workspace, and for a path looked for from the disk's root every folder on the
+ * disk. It spares only a single plain name looked for from that root, so a known name is written that way, and a wildcard
+ * becomes its usual names plus itself at the top of each workspace folder. `holding` lists the patterns left as they were.
+ */
+export const deletableBlocks = (
+  blocks: string[],
+  workFolders: string[]
+): { blocks: string[]; holding: string[] } => {
+  const onTheWay = new Set(workFolders.flatMap((folder) => resolvedPath(folder).split('/')));
+  const rewritten = blocks.map((glob) => {
+    const path = glob.replace(/\/\*\*$/, '');
+    const parts = /^\/?\*\*\/(.+)$/.exec(path)?.[1]?.split('/');
+    if (!parts) {
+      return { glob, as: [glob], isHolding: false };
+    }
+    const name = parts.at(-1) ?? '';
+    const usual = parts.length === 1 && Object.hasOwn(USUAL_NAMES, name) ? USUAL_NAMES[name] : undefined;
+    const names = usual ?? (PLAIN_NAMES.has(name) ? [name] : []);
+    // A name on the way to the agent's own work would shut it out of that work.
+    return names.length === 0 || names.some((each) => onTheWay.has(each))
+      ? { glob, as: [glob], isHolding: true }
+      : { glob, as: [...names.map((each) => `/**/${each}`), ...(usual ? [name] : [])], isHolding: false };
+  });
+  return {
+    blocks: [...new Set(rewritten.flatMap(({ as }) => as))],
+    holding: rewritten.filter(({ isHolding }) => isHolding).map(({ glob }) => glob)
+  };
+};

@@ -48,6 +48,8 @@ export const SETUP_ANSWERS = 'setup_answers';
  * it would run unasked.
  */
 export const SETUP_ANSWERS_FLAG = '--offer-setup-answers';
+/** Codex's registration passes this when the agent's server asks the operator itself (home/ask-operator.ts). */
+export const ASK_OPERATOR_FLAG = '--ask-operator';
 const FROM_CLAUDE = 'Claude Code asks before this';
 const WRAPPERS = new Set(['command', 'env', 'exec', 'nice', 'nohup', 'sudo', 'time', 'timeout', 'xargs']);
 /** A wrapper's own flags, assignments and numbers (`env A=1`, `nice -n 5`, `timeout 10`) come before the command it runs. */

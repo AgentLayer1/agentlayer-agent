@@ -10,6 +10,7 @@
  */
 import '@/bootstrap';
 import { AGENT_SLUG, FILES, FOLDERS, isInitialized, MCP_PREFIX, PLUGIN_NAME } from '@/config';
+import { askOperator, needsOperator } from '@/home/ask-operator';
 import { SERVES_FROM_ROOTS, useHomeInRoots } from '@/home/roots';
 import { asks, readMergedSettings } from '@/home/settings-scope';
 import { withCallSignal } from '@/shared/call-signal';
@@ -132,6 +133,9 @@ for (const tool of TOOLS) {
           throw new Error(
             `${tool.name} runs only behind an approval prompt, and this home's settings don't have one. Run /${PLUGIN_NAME}:upgrade (it adds "${rule}" to permissions.ask in .claude/settings.json), then try again.`
           );
+        }
+        if (needsOperator(readMergedSettings(FOLDERS.HOME).merged, tool.name, rule)) {
+          await askOperator(tool.name, args, ctx.mcpReq.signal, ctx.mcpReq.elicitInput);
         }
         const result = await withCallSignal(ctx.mcpReq.signal, () => tool.handler(args));
         return {

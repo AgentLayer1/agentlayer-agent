@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { pluginName } from '../../../src/shared/naming';
+import { readBaseline } from './claude-baseline';
 import { askCodex } from './codex-check';
 
 /**
@@ -35,7 +36,7 @@ describe.skipIf(!LIVE)("the installed Codex, under a home's generated profile", 
   const user = join(ROOT, 'user.json');
   /** Writes the home's settings and its Codex wiring from them; gives back what the setup complained of. */
   const wire = (network: object = {}): string => {
-    const deny = ['Read(./private/**)', `Read(/${VAULT}/**)`];
+    const deny = [...readBaseline().deny, 'Read(./private/**)', `Read(/${VAULT}/**)`];
     const sandbox = { network: { allowedDomains: ['example.org'], ...network } };
     put(join(HOME, '.claude', 'settings.json'), JSON.stringify({ permissions: { deny }, sandbox }));
     const setup = [join(import.meta.dir, 'codex-setup.ts'), '--home', HOME, '--write'];
@@ -60,7 +61,7 @@ describe.skipIf(!LIVE)("the installed Codex, under a home's generated profile", 
     expect(written).toBe('');
     const config = readFileSync(join(HOME, '.codex', 'config.toml'), 'utf-8');
     expect(askCodex(config, pluginName())).toEqual({ kind: 'accepted' });
-    const broken = config.replace('"**/*.env" = "deny"', '"./.env" = "deny"');
+    const broken = config.replace(/"(?:\*\*\/)?\*\.env" = "deny"/, '"./.env" = "deny"');
     expect(askCodex(broken, pluginName())).toEqual({ kind: 'refused', said: expect.stringContaining('./.env') });
   });
 
@@ -88,6 +89,27 @@ describe.skipIf(!LIVE)("the installed Codex, under a home's generated profile", 
     });
     expect(profiled('sh', '-c', 'echo x >> .claude/settings.json').status).not.toBe(0);
   });
+
+  test('a command deletes and renames ordinary folders, in the home and the temp folder, while secrets stay shut', () => {
+    const [build, temp] = [join(HOME, 'build'), join(ROOT, 'temp')];
+    const tidy = (folder: string) =>
+      profiled('sh', '-c', `mkdir -p "${folder}/a/b" && mv "${folder}/a" "${folder}/c" && rm -r "${folder}" && echo gone`);
+    [build, temp].forEach((folder) => expect(tidy(folder), folder).toMatchObject({ status: 0, stdout: 'gone\n' }));
+    const hidden = [
+      join(HOME, '.state', 'secrets', 'token'),
+      join(HOME, 'app', 'secrets', 'x'),
+      join(HOME, 'app', '.env'),
+      join(HOME, 'app', '.env.production'),
+      join(HOME, 'app', 'certs', 'privkey.pem'),
+      join(HOME, 'odd-name.pem')
+    ];
+    hidden.forEach((path) => {
+      put(path, 'hidden');
+      expect(profiled('cat', path).status, path).not.toBe(0);
+    });
+    const moved = `mv "${join(HOME, 'app')}" "${join(HOME, 'moved')}"; cat "${join(HOME, 'moved', 'secrets', 'x')}"`;
+    expect(profiled('sh', '-c', moved).stdout, 'moving the folder above one opens nothing').not.toContain('hidden');
+  }, 30_000);
 
   test("a local service is out of reach until the home opens them, and the site limit holds after", () => {
     const service = Bun.listen({ hostname: '127.0.0.1', port: 0, socket: { data: () => undefined } });

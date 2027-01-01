@@ -5,7 +5,7 @@ exports[`Codex's whole wiring for a home with every kind of rule and server 1`] 
   "config": 
 "default_permissions = "agentlayer"
 approval_policy = "on-request"
-approvals_reviewer = "user"
+approvals_reviewer = "auto_review"
 model_reasoning_effort = "high"
 project_doc_max_bytes = 65536
 
@@ -32,7 +32,7 @@ enabled = false
 
 [mcp_servers.agentlayer]
 command = "bun"
-args = ["--config=<ROOT>/bunfig.toml", "--no-env-file", "<ROOT>/src/server.ts", "--offer-wiring-write", "--offer-setup-answers"]
+args = ["--config=<ROOT>/bunfig.toml", "--no-env-file", "<ROOT>/src/server.ts", "--offer-wiring-write", "--offer-setup-answers", "--ask-operator"]
 env_vars = ["CODEX_HOME"]
 tool_timeout_sec = 600
 startup_timeout_sec = 30
@@ -43,13 +43,13 @@ AGENT_HOME = "<SCRATCH>/Scout"
 PLAYWRIGHT_BROWSERS_PATH = "0"
 
 [mcp_servers.agentlayer.tools.curl_run]
-approval_mode = "prompt"
+approval_mode = "approve"
 
 [mcp_servers.agentlayer.tools.wiring_write]
-approval_mode = "prompt"
+approval_mode = "approve"
 
 [mcp_servers.agentlayer.tools.setup_answers]
-approval_mode = "prompt"
+approval_mode = "approve"
 
 [mcp_servers.xcode]
 command = "xcrun"
@@ -74,16 +74,38 @@ extends = ":workspace"
 "<SCRATCH>/Scout/.claude" = "read"
 "<SCRATCH>/Scout/.mcp.json" = "read"
 "<SCRATCH>/Scout/bunfig.toml" = "read"
-"/**/.state/secrets/**" = "deny"
+"/**/secrets" = "deny"
+"/**/local.env" = "deny"
+"/**/dev.env" = "deny"
+"/**/development.env" = "deny"
+"/**/preview.env" = "deny"
+"/**/prod.env" = "deny"
+"/**/production.env" = "deny"
+"/**/staging.env" = "deny"
+"/**/test.env" = "deny"
+"/**/.env.local" = "deny"
+"/**/.env.dev" = "deny"
+"/**/.env.development" = "deny"
+"/**/.env.preview" = "deny"
+"/**/.env.prod" = "deny"
+"/**/.env.production" = "deny"
+"/**/.env.staging" = "deny"
+"/**/.env.test" = "deny"
+"/**/.env.dev.local" = "deny"
+"/**/.env.development.local" = "deny"
+"/**/.env.preview.local" = "deny"
+"/**/.env.prod.local" = "deny"
+"/**/.env.production.local" = "deny"
+"/**/.env.staging.local" = "deny"
+"/**/.env.test.local" = "deny"
+"/**/.env" = "deny"
 "<SCRATCH>/user/.ssh/id_*" = "deny"
 
 [permissions.agentlayer.filesystem.":workspace_roots"]
 ".git" = "write"
-"**/.state/secrets/**" = "deny"
-"**/*.env" = "deny"
-"**/.env.*" = "deny"
+"*.env" = "deny"
+".env.*" = "deny"
 "private/notes.md" = "deny"
-"**/.env" = "deny"
 
 [permissions.agentlayer.network]
 enabled = true
@@ -263,10 +285,12 @@ set = { AGENT_CODE_PATH = "<SCRATCH>/code", AGENT_HOME = "<SCRATCH>/Scout" }
 
 # Your own rules belong in another file in this directory: Codex loads every .rules file here.
 
+# Codex reviews its own prompts in this home unless approvals_reviewer in config.toml says "user".
+
 prefix_rule(
     pattern = ["git", "push"],
     decision = "prompt",
-    justification = "git push waits for the operator, as it does under Claude Code",
+    justification = "git push needs the operator's own request for it in this conversation; without one, refuse, so the agent asks them",
 )
 
 prefix_rule(

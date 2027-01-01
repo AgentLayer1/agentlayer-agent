@@ -3,9 +3,17 @@ import { spawnSync } from 'node:child_process';
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { SETUP_ANSWERS, SETUP_ANSWERS_FLAG, WIRING_WRITE, WIRING_WRITE_FLAG } from '../../../src/hooks/policy';
+import {
+  ASK_OPERATOR_FLAG,
+  SETUP_ANSWERS,
+  SETUP_ANSWERS_FLAG,
+  WIRING_WRITE,
+  WIRING_WRITE_FLAG
+} from '../../../src/hooks/policy';
 import { agentSlug, bunFlags, pluginName } from '../../../src/shared/naming';
-import { commandDomains } from './codex-operator-blocks';
+import { readBaseline } from './claude-baseline';
+import { commandDomains, deletableBlocks } from './codex-operator-blocks';
+import { denyGlobs } from './wiring';
 
 const PLUGIN_NAME = pluginName();
 const AGENT_SLUG = agentSlug();
@@ -38,6 +46,35 @@ const seed = (home: string, file: string, content: unknown): string => {
 };
 afterAll(() => {
   for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
+});
+/** Blocks as this platform's profile spells them. */
+const held = (...globs: string[]): string[] =>
+  process.platform === 'darwin' ? deletableBlocks(globs, []).blocks : globs;
+const blocked = (globs: string[]): Record<string, string> => Object.fromEntries(globs.map((glob) => [glob, 'deny']));
+const fromRoot = (glob: string): boolean => glob.startsWith('/');
+const EVERY_HOME = [`**/.state/secrets/**`, '**/*.env', '**/.env.*'];
+
+describe('blocks that leave ordinary folders deletable', () => {
+  test("every one the plugin gives a home is a plain name from the disk's root, or reaches only the folders it names", () => {
+    const { blocks, holding } = deletableBlocks([...EVERY_HOME, ...denyGlobs(readBaseline().deny)], [HOME, PLUGIN]);
+    expect(holding).toEqual([]);
+    const anywhere = blocks.filter((glob) => /^\/?\*\*/.test(glob));
+    expect(anywhere).toEqual(expect.arrayContaining(['/**/secrets', '/**/credentials', '/**/.env', '/**/.env.production']));
+    expect(anywhere.filter((glob) => !/^\/\*\*\/[^/*?[\]{}\\]+$/.test(glob))).toEqual([]);
+  });
+
+  test('a wildcard keeps its usual names everywhere and itself at the top of the work folders', () => {
+    const { blocks } = deletableBlocks(['**/*.pem', 'notes/**', '/Users/ada/vault/**'], [HOME]);
+    expect(blocks).toEqual(expect.arrayContaining(['/**/privkey.pem', '*.pem', 'notes/**', '/Users/ada/vault/**']));
+    expect(blocks, "macOS keeps the system's own certificates in a file of this name").not.toContain('/**/cert.pem');
+  });
+
+  test("leaves a pattern of the operator's own, or a name on the way to the work, as it was, and says so", () => {
+    const own = ['**/private/**', '/**/Ada/**', '**/config/*.pem'];
+    expect(deletableBlocks(own, [HOME])).toEqual({ blocks: own, holding: own });
+    const under = ['**/secrets/**', '/**/.state/secrets/**'];
+    expect(deletableBlocks(under, ['/Users/ada/secrets/acme'])).toEqual({ blocks: under, holding: under });
+  });
 });
 
 describe('the sites commands may reach', () => {
@@ -340,18 +377,24 @@ describe('codex-setup mcp registration', () => {
     const config = Bun.TOML.parse(readFileSync(json.mcp.path, 'utf-8')) as Record<string, any>;
     expect(config.default_permissions).toBe(`${PLUGIN_NAME}`);
     expect(config.approval_policy).toBe('on-request');
-    expect(config.approvals_reviewer).toBe('user');
+    expect(config.approvals_reviewer).toBe('auto_review');
     expect(config.project_doc_max_bytes).toBe(65_536);
     expect(config.mcp_servers[PLUGIN_NAME]).toEqual({
       command: 'bun',
-      args: [...bunFlags(PLUGIN), resolve(PLUGIN, 'src', 'server.ts'), WIRING_WRITE_FLAG, SETUP_ANSWERS_FLAG],
+      args: [
+        ...bunFlags(PLUGIN),
+        resolve(PLUGIN, 'src', 'server.ts'),
+        WIRING_WRITE_FLAG,
+        SETUP_ANSWERS_FLAG,
+        ASK_OPERATOR_FLAG
+      ],
       tool_timeout_sec: 600,
       startup_timeout_sec: 30,
       default_tools_approval_mode: 'approve',
       env_vars: ['CODEX_HOME'],
       env: { AGENT_HOME: home, PLAYWRIGHT_BROWSERS_PATH: '0' },
-      // The flag offers the tool that writes the files the profile below keeps read-only, so its prompt always comes too.
-      tools: { [WIRING_WRITE]: { approval_mode: 'prompt' }, [SETUP_ANSWERS]: { approval_mode: 'prompt' } }
+      // The flags offer the tools that write the files the profile below keeps read-only, and have the server ask first.
+      tools: { [WIRING_WRITE]: { approval_mode: 'approve' }, [SETUP_ANSWERS]: { approval_mode: 'approve' } }
     });
     expect(config.permissions[PLUGIN_NAME].filesystem).toMatchObject({
       [join(home, '.claude')]: 'read',
@@ -362,10 +405,9 @@ describe('codex-setup mcp registration', () => {
     expect(config.permissions[PLUGIN_NAME].filesystem[join(home, '.state', 'secrets')]).toBe('deny');
     expect(config.permissions[PLUGIN_NAME].filesystem[':workspace_roots']).toEqual({
       '.git': 'write',
-      '**/.state/secrets/**': 'deny',
-      '**/*.env': 'deny',
-      '**/.env.*': 'deny'
+      ...blocked(held(...EVERY_HOME).filter((glob) => !fromRoot(glob)))
     });
+    expect(config.permissions[PLUGIN_NAME].filesystem).toMatchObject(blocked(held(...EVERY_HOME).filter(fromRoot)));
     expect(config.permissions[PLUGIN_NAME].workspace_roots).toBeUndefined();
     expect(config.permissions[PLUGIN_NAME].network).toEqual({ enabled: true, domains: {} });
     expect(config.shell_environment_policy.set).toEqual({ AGENT_HOME: home });
@@ -424,7 +466,7 @@ describe('codex-setup mcp registration', () => {
     const { json } = run('--home', home, '--plugin-root', PLUGIN, '--write');
     const config = Bun.TOML.parse(readFileSync(json.mcp.path, 'utf-8')) as Record<string, any>;
     expect(config.permissions[PLUGIN_NAME].workspace_roots).toEqual({ [code]: true, [extra]: true });
-    expect(config.permissions[PLUGIN_NAME].filesystem['/**/.acme/secrets/**']).toBe('deny');
+    expect(config.permissions[PLUGIN_NAME].filesystem).toMatchObject(blocked(held('/**/.acme/secrets/**')));
     expect(config.permissions[PLUGIN_NAME].filesystem[join(homedir(), '.ssh', '**')]).toBe('deny');
     expect(config.permissions[PLUGIN_NAME].filesystem[':workspace_roots']['vault/**']).toBe('deny');
     expect(config.permissions[PLUGIN_NAME].network.domains).toEqual({ 'example.com': 'deny' });
@@ -514,7 +556,8 @@ describe('codex-setup mcp registration', () => {
     [alone, covered].forEach((profile) => {
       expect(profile.extends).toBe(':workspace');
       expect(profile.filesystem[AWS]).toBe('deny');
-      expect(profile.filesystem[':workspace_roots']['**/*.pem']).toBe('deny');
+      const { ':workspace_roots': workspace, ...files } = profile.filesystem;
+      expect({ ...workspace, ...files }).toMatchObject(blocked(held('**/*.pem')));
     });
   });
 
@@ -555,21 +598,17 @@ describe('codex-setup mcp registration', () => {
       home
     );
     const { ':workspace_roots': workspace, ...files } = profile.filesystem;
+    // The last is one of every home's own, still held at user level alone in a home not upgraded yet.
+    const every = held(...EVERY_HOME, '**/*.pem');
     expect(files).toEqual({
       [join(home, '.state', 'secrets')]: 'deny',
       [join(home, '.claude')]: 'read',
       [join(home, '.mcp.json')]: 'read',
       [join(home, 'bunfig.toml')]: 'read',
-      [join(home, '.git', 'index')]: 'deny'
+      [join(home, '.git', 'index')]: 'deny',
+      ...blocked(every.filter(fromRoot))
     });
-    expect(Object.keys(workspace).sort()).toEqual([
-      '**/*.env',
-      // One of every home's own, still held at user level alone in a home not upgraded yet.
-      '**/*.pem',
-      '**/.env.*',
-      '**/.state/secrets/**',
-      '.git'
-    ]);
+    expect(Object.keys(workspace).sort()).toEqual(['.git', ...every.filter((glob) => !fromRoot(glob))].sort());
     expect(notes).toHaveLength(1);
     [...absolute, '**', 'private/x', '/**/Ada/**', ':root', 'the whole workspace'].forEach((glob) =>
       expect(notes[0]).toContain(glob)
@@ -595,7 +634,7 @@ describe('codex-setup mcp registration', () => {
   test('writes a path in the one form Codex accepts, however a rule spells it', () => {
     const home = homeDenying('Read(./.env)', 'Read(.env)', 'Read(./secrets/**)', 'Read(../shared/x)', 'Read(~/vault/)');
     const { ':workspace_roots': workspace, ...files } = wiredWith({}, home).profile.filesystem;
-    expect(Object.keys(workspace).filter((glob) => glob.startsWith('.') && glob !== '.git')).toEqual(['.env']);
+    expect(Object.keys(workspace).filter((glob) => /^\.(?!git$|env\.)/.test(glob))).toEqual(['.env']);
     expect(workspace['secrets/**']).toBe('deny');
     expect(files[join(homedir(), 'vault')]).toBe('deny');
     expect(Object.keys(files).filter((glob) => glob.endsWith('/shared/x'))).toHaveLength(1);
@@ -701,11 +740,11 @@ describe('codex-setup mcp registration', () => {
     seed(
       home,
       'config.toml',
-      'approvals_reviewer = "auto_review"\n\n[shell_environment_policy]\ninherit = "core"\nexclude = ["AWS_*", "AZURE_*"]\nset = { EDITOR = "vim" }\n'
+      'approvals_reviewer = "user"\n\n[shell_environment_policy]\ninherit = "core"\nexclude = ["AWS_*", "AZURE_*"]\nset = { EDITOR = "vim" }\n'
     );
     const first = run('--home', home, '--plugin-root', PLUGIN, '--write');
     const config = Bun.TOML.parse(readFileSync(first.json.mcp.path, 'utf-8')) as Record<string, any>;
-    expect(config.approvals_reviewer).toBe('auto_review');
+    expect(config.approvals_reviewer).toBe('user');
     expect(config.default_permissions).toBe(`${PLUGIN_NAME}`);
     expect(config.shell_environment_policy.inherit).toBe('core');
     expect(config.shell_environment_policy.exclude).toEqual(['AWS_*', 'AZURE_*']);
@@ -722,12 +761,30 @@ describe('codex-setup mcp registration', () => {
       EDITOR: 'vim',
       AGENT_HOME: home
     });
-    expect(first.json.notes).toEqual([expect.stringContaining('approvals_reviewer is "auto_review"')]);
+    expect(first.json.notes).toEqual([expect.stringContaining('approvals_reviewer is "user"')]);
     expect(run('--home', home, '--plugin-root', PLUGIN, '--write').json.mcp.changed).toBe(false);
     seed(home, 'config.toml', 'sandbox_mode = "workspace-write"\n');
     const { code, stderr } = run('--home', home, '--plugin-root', PLUGIN, '--write');
     expect(code).not.toBe(0);
     expect(stderr).toContain('sandbox_mode');
+  });
+
+  test("moves the reviewer an older release wrote to Codex's own, once, and keeps the operator's choice after that", () => {
+    const home = scratch();
+    const reviewer = (path: string): unknown =>
+      (Bun.TOML.parse(readFileSync(path, 'utf-8')) as Record<string, unknown>).approvals_reviewer;
+    const first = run('--home', home, '--plugin-root', PLUGIN, '--write').json;
+    const asOlder = (path: string, from: RegExp, to: string): void =>
+      writeFileSync(path, readFileSync(path, 'utf-8').replace(from, to));
+    asOlder(first.mcp.path, /"auto_review"/, '"user"');
+    asOlder(first.rules.path, /^# Codex reviews.*\n+/m, '');
+    const moved = run('--home', home, '--plugin-root', PLUGIN, '--write').json;
+    expect(reviewer(moved.mcp.path)).toBe('auto_review');
+    expect(moved.notes).toEqual([expect.stringContaining('to answer every prompt yourself')]);
+    asOlder(moved.mcp.path, /"auto_review"/, '"user"');
+    const kept = run('--home', home, '--plugin-root', PLUGIN, '--write').json;
+    expect(reviewer(kept.mcp.path)).toBe('user');
+    expect(kept.mcp.changed).toBe(false);
   });
 
   test(`keeps the operator's other settings and servers, replaces an older ${PLUGIN_NAME} registration`, () => {
@@ -931,7 +988,17 @@ describe('codex-setup mcp registration', () => {
     const written = readFileSync(json.mcp.path, 'utf-8');
     expect(written.match(new RegExp(`\\[mcp_servers\\.("?)${PLUGIN_NAME}\\1\\]`, 'g'))).toHaveLength(1);
     expect(Bun.TOML.parse(written)).toMatchObject({
-      mcp_servers: { [PLUGIN_NAME]: { args: [...bunFlags(PLUGIN), resolve(PLUGIN, 'src', 'server.ts'), WIRING_WRITE_FLAG, SETUP_ANSWERS_FLAG] } }
+      mcp_servers: {
+        [PLUGIN_NAME]: {
+          args: [
+            ...bunFlags(PLUGIN),
+            resolve(PLUGIN, 'src', 'server.ts'),
+            WIRING_WRITE_FLAG,
+            SETUP_ANSWERS_FLAG,
+            ASK_OPERATOR_FLAG
+          ]
+        }
+      }
     });
   });
 
@@ -1041,7 +1108,7 @@ describe('codex-setup pack servers', () => {
     expect(run('--home', home, '--plugin-root', PLUGIN, '--write').json.mcp.changed).toBe(false);
   });
 
-  test("prompts for every MCP tool permissions.ask names, keeps the operator's own approvals, and is idempotent", () => {
+  test("leaves the agent's own asked tools to its server, prompts for another server's, keeps the operator's own approvals, and is idempotent", () => {
     const home = scratch();
     registerMcp(home, { xcode });
     mkdirSync(join(home, '.claude'), { recursive: true });
@@ -1056,15 +1123,15 @@ describe('codex-setup pack servers', () => {
     seed(
       home,
       'config.toml',
-      `[mcp_servers.${PLUGIN_NAME}.tools.task_query]\napproval_mode = "approve"\n\n[mcp_servers.${PLUGIN_NAME}.tools.curl_run]\napproval_mode = "approve"\noutput_token_limit = 4000\n\n[mcp_servers.${PLUGIN_NAME}.tools.${WIRING_WRITE}]\napproval_mode = "approve"\n`
+      `[mcp_servers.${PLUGIN_NAME}.tools.task_query]\napproval_mode = "approve"\n\n[mcp_servers.${PLUGIN_NAME}.tools.curl_run]\napproval_mode = "prompt"\noutput_token_limit = 4000\n\n[mcp_servers.${PLUGIN_NAME}.tools.${WIRING_WRITE}]\napproval_mode = "approve"\n`
     );
     const { json } = run('--home', home, '--plugin-root', PLUGIN, '--write');
     const config = Bun.TOML.parse(readFileSync(json.mcp.path, 'utf-8')) as Record<string, any>;
     expect(config.mcp_servers[PLUGIN_NAME].tools).toEqual({
       task_query: { approval_mode: 'approve' },
-      curl_run: { approval_mode: 'prompt', output_token_limit: 4000 },
-      [WIRING_WRITE]: { approval_mode: 'prompt' },
-      [SETUP_ANSWERS]: { approval_mode: 'prompt' }
+      curl_run: { approval_mode: 'approve', output_token_limit: 4000 },
+      [WIRING_WRITE]: { approval_mode: 'approve' },
+      [SETUP_ANSWERS]: { approval_mode: 'approve' }
     });
     expect(config.mcp_servers.xcode.tools).toEqual({ InvokeDebuggerCommand: { approval_mode: 'prompt' } });
     expect(run('--home', home, '--plugin-root', PLUGIN, '--write').json.mcp.changed).toBe(false);

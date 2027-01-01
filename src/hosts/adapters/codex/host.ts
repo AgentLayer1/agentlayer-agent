@@ -154,7 +154,7 @@ export const codexHost = {
     guard: { level: 'yes' },
     rules: {
       level: 'partial',
-      note: "the home's list of sites holds shell commands only, through a proxy Codex calls experimental, and not its web search; and it reads telemetry export (`otel`) from the operator's own config alone"
+      note: "Codex's reviewer model, not the operator, answers for the shell commands the home asks about, since Codex takes a rule only a person can answer from managed configs alone; the home's list of sites holds shell commands only, through a proxy Codex calls experimental, and not its web search; on a Mac a shell command can read a key file with an unusual name below a work folder's top; and it reads telemetry export (`otel`) from the operator's own config alone"
     },
     tools: {
       level: 'partial',

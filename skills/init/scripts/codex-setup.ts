@@ -16,7 +16,9 @@
  * the home's Claude settings so the two hosts never drift: every read those deny is denied
  * here (the user-level files only add to them), the code path and additional directories
  * become workspace roots with `.git` writable, and every `permissions.ask` shell pattern
- * becomes a rule that prompts, as does every MCP tool it names, through that tool's `approval_mode`. An MCP server a pack registered in the home's `.mcp.json`
+ * becomes a rule that prompts, as does every MCP tool it names: the agent's own through its server, which asks the
+ * operator, another server's through that tool's `approval_mode`. Codex's reviewer model answers the other prompts
+ * (`approvals_reviewer`). An MCP server a pack registered in the home's `.mcp.json`
  * (the Xcode pack's `xcode`), or one Claude has approved there, is mirrored into its own
  * `[mcp_servers.<name>]` table, owned the same way, so a server set up before Codex was
  * wired still reaches it and a deconfigured pack's leaves. The config also carries the
@@ -40,7 +42,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, resolve } from 'node:path';
 import { readUserSettings, userSettingsPath } from '../../../src/home/settings-scope';
-import { SETUP_ANSWERS, SETUP_ANSWERS_FLAG, WIRING_WRITE, WIRING_WRITE_FLAG } from '../../../src/hooks/policy';
+import { ASK_OPERATOR_FLAG, SETUP_ANSWERS, SETUP_ANSWERS_FLAG, WIRING_WRITE, WIRING_WRITE_FLAG } from '../../../src/hooks/policy';
 import {
   CODEX_HOOK_COMMAND,
   codexAgentFile,
@@ -63,7 +65,7 @@ import { writeFileAtomic } from '../../../src/shared/utils';
 import { codexMarketplaceOf, wiringRoot } from '../../../src/upgrade/plugin-copy';
 import { readBaseline } from './claude-baseline';
 import { askCodex } from './codex-check';
-import { carriedBlocks, commandDomains, profileDenies, spelledIn } from './codex-operator-blocks';
+import { carriedBlocks, commandDomains, deletableBlocks, profileDenies, spelledIn } from './codex-operator-blocks';
 import { CODEX_EFFORT, CODEX_MODEL } from './codex-model';
 import { catalogModels, contextWindowKeys } from './codex-window';
 import {
@@ -229,7 +231,14 @@ const headerPath = (line: string): string[] | undefined => {
   return match ? [...match[1].matchAll(/"([^"]*)"|'([^']*)'|([^.\s]+)/g)].map((m) => m[1] ?? m[2] ?? m[3]) : undefined;
 };
 
-const existingConfig = readTextIfExists(configPath);
+/** In the rules file since this script began choosing the reviewer, so a `user` beside an older one is a value it wrote itself. */
+const REVIEWED = '# Codex reviews its own prompts in this home';
+const savedConfig = readTextIfExists(configPath);
+const dropsOldReviewer =
+  parseToml(savedConfig, configPath).approvals_reviewer === 'user' &&
+  existsSync(rulesPath) &&
+  !readTextIfExists(rulesPath).includes(REVIEWED);
+const existingConfig = dropsOldReviewer ? savedConfig.replace(/^approvals_reviewer\s*=.*\r?\n/m, '') : savedConfig;
 const existingTables = parseToml(existingConfig, configPath);
 const usesHomeProfile = (existingTables.default_permissions ?? pluginName) === pluginName;
 
@@ -244,7 +253,8 @@ const OWNED_TABLES: string[][] = [
 const OWNED_KEYS: Record<string, string | number> = {
   default_permissions: pluginName,
   approval_policy: 'on-request',
-  approvals_reviewer: 'user',
+  // Codex's own default where it can; set here because a value in the operator's config would otherwise decide.
+  approvals_reviewer: 'auto_review',
   model: CODEX_MODEL,
   model_reasoning_effort: CODEX_EFFORT,
   // Codex reads 32,768 bytes of AGENTS.md by default and drops the rest with only a log warning.
@@ -346,8 +356,12 @@ const { carried, leftOut } = carriedBlocks([...userDenies, ...profileDenies(user
   workFolders: [homeDir, ...workspaceRoots]
 });
 const denies = [...new Set([...homeDenies, ...carried])];
+const written =
+  process.platform === 'darwin'
+    ? deletableBlocks(denies, [homeDir, pluginRoot, ...workspaceRoots])
+    : { blocks: denies, holding: [] };
 const deniesWhere = (matches: (glob: string) => boolean): Record<string, string> =>
-  Object.fromEntries(denies.filter(matches).map((glob) => [glob, 'deny']));
+  Object.fromEntries(written.blocks.filter(matches).map((glob) => [glob, 'deny']));
 /** The home's file rules, each path once: a deny replaces the `read` or `write` the home would have by default. */
 const fileRules: Record<string, string> = {
   [resolve(homeDir, RUNTIME_DIR, 'secrets')]: 'deny',
@@ -376,9 +390,13 @@ const keptEntries = (path: string[], own: string[]): string[] =>
 
 /**
  * A server's per-tool tables: the operator's own kept (Codex writes `approve` there for "Always allow"),
- * and every tool `permissions.ask` or `alwaysAsked` names set to prompt, since Claude Code's ask beats its allow too.
+ * and every tool `permissions.ask` or `alwaysAsked` names set to `mode`, since Claude Code's ask beats its allow too.
  */
-const toolTables = (server: string, rulePrefix: string, alwaysAsked: string[] = []): string[] => {
+const toolTables = (
+  server: string,
+  rulePrefix: string,
+  { alwaysAsked = [], mode = 'prompt' }: { alwaysAsked?: string[]; mode?: 'prompt' | 'approve' } = {}
+): string[] => {
   const asked = [
     ...settingList('ask')
       .filter((rule) => rule.startsWith(rulePrefix))
@@ -390,7 +408,7 @@ const toolTables = (server: string, rulePrefix: string, alwaysAsked: string[] = 
   const own = isRecord(existing) ? existing : {};
   return [...new Set([...Object.keys(own), ...asked])].flatMap((tool) => {
     const kept = isRecord(own[tool]) ? own[tool] : {};
-    const entries = asked.includes(tool) ? { ...kept, approval_mode: 'prompt' } : kept;
+    const entries = asked.includes(tool) ? { ...kept, approval_mode: mode } : kept;
     return [
       `[mcp_servers.${server}.tools.${/^[A-Za-z0-9_-]+$/.test(tool) ? tool : tomlString(tool)}]`,
       ...Object.entries(entries).map(([key, value]) => tomlScalar(key, value)),
@@ -441,8 +459,8 @@ const serverTables = Object.entries(mirroredServers).flatMap(([name, server]) =>
 
 /**
  * Set when absent, so an operator's own value is kept. A browser flow, a transcription or a long query outlasts
- * Codex's 60-second tool limit, and a cold start its 10 seconds. The agent's own tools run unasked, as Claude Code
- * pre-allows them, while the per-tool `prompt` entries below still ask for the ones the home asks about.
+ * Codex's 60-second tool limit, and a cold start its 10 seconds. The agent's own tools run unasked by Codex, as Claude
+ * Code pre-allows them; the server asks the operator about the ones the home asks about (`ASK_OPERATOR_FLAG`).
  */
 const SERVER_DEFAULTS = { tool_timeout_sec: 600, startup_timeout_sec: 30, default_tools_approval_mode: 'approve' };
 
@@ -458,7 +476,7 @@ const passedVariables = (): string => {
 const agentTables = [
   `[mcp_servers.${pluginName}]`,
   'command = "bun"',
-  `args = [${[bunConfig, bunNoEnv, resolve(pluginRoot, 'src', 'server.ts'), WIRING_WRITE_FLAG, SETUP_ANSWERS_FLAG].map(tomlString).join(', ')}]`,
+  `args = [${[bunConfig, bunNoEnv, resolve(pluginRoot, 'src', 'server.ts'), WIRING_WRITE_FLAG, SETUP_ANSWERS_FLAG, ASK_OPERATOR_FLAG].map(tomlString).join(', ')}]`,
   passedVariables(),
   ...Object.entries(SERVER_DEFAULTS)
     .filter(([key]) => valueAt(existingTables, 'mcp_servers', pluginName, key) === undefined)
@@ -470,7 +488,10 @@ const agentTables = [
   'PLAYWRIGHT_BROWSERS_PATH = "0"',
   ...keptEntries(['mcp_servers', pluginName, 'env'], ['AGENT_HOME', 'PLAYWRIGHT_BROWSERS_PATH']),
   '',
-  ...toolTables(pluginName, `mcp__plugin_${pluginName}_${claudeServer}__`, [WIRING_WRITE, SETUP_ANSWERS]),
+  ...toolTables(pluginName, `mcp__plugin_${pluginName}_${claudeServer}__`, {
+    alwaysAsked: [WIRING_WRITE, SETUP_ANSWERS],
+    mode: 'approve'
+  }),
   ...serverTables,
   // The posture: write the home and its repos, commit in them, reach the sites the home allows, never read the
   // secrets store. An approved escalation does not lift a profile (verified on 0.153), so every
@@ -588,6 +609,16 @@ const notes = [
         `Codex sessions here do not block these paths of your user-level settings: ${leftOut.map((glob) => (glob === '.' ? 'the whole workspace' : glob)).join(', ')}. Each reaches a folder the agent works in, and could shut it out`
       ]
     : []),
+  ...(dropsOldReviewer
+    ? [
+        `Codex's own reviewer now answers its prompts here, as auto mode does in Claude Code, and the plugin still asks you before its own sensitive tools; to answer every prompt yourself, set approvals_reviewer = "user" in ${configPath}`
+      ]
+    : []),
+  ...(written.holding.length > 0
+    ? [
+        `Codex can't delete or rename folders where these blocks reach, and asks each time: ${written.holding.join(', ')}. A block on a named folder, without the leading **/, doesn't do this`
+      ]
+    : []),
   ...(wholeWindow.model_context_window !== undefined
     ? [
         `sessions here now use ${homeModel}'s whole context window (${wholeWindow.model_context_window} tokens), which can cost more; for a smaller one, set model_context_window and model_auto_compact_token_limit in ${configPath}`
@@ -633,7 +664,7 @@ const rule = (prefix: string, decision: 'prompt' | 'forbidden'): string =>
     `    decision = "${decision}",`,
     `    justification = ${JSON.stringify(
       decision === 'prompt'
-        ? `${prefix} waits for the operator, as it does under Claude Code`
+        ? `${prefix} needs the operator's own request for it in this conversation; without one, refuse, so the agent asks them`
         : `${prefix} is denied in this home, as it is under Claude Code`
     )},`,
     ')'
@@ -643,6 +674,7 @@ const rulesText =
   [
     `# Generated by the ${pluginName} plugin from this home's Claude permissions.ask and permissions.deny; regenerated by init and upgrade.`,
     '# Your own rules belong in another file in this directory: Codex loads every .rules file here.',
+    `${REVIEWED} unless approvals_reviewer in config.toml says "user".`,
     ...askPrefixes.map((prefix) => rule(prefix, 'prompt')),
     ...denyPrefixes.map((prefix) => rule(prefix, 'forbidden'))
   ].join('\n\n') + '\n';
