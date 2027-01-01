@@ -41,7 +41,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, resolve } from 'node:path';
-import { readUserSettings, userSettingsPath } from '../../../src/home/settings-scope';
+import { coversTool, readUserSettings, userSettingsPath } from '../../../src/home/settings-scope';
 import { ASK_OPERATOR_FLAG, SETUP_ANSWERS, SETUP_ANSWERS_FLAG, WIRING_WRITE, WIRING_WRITE_FLAG } from '../../../src/hooks/policy';
 import {
   CODEX_HOOK_COMMAND,
@@ -594,9 +594,22 @@ const withoutOwn = (document: TomlDocument): TomlDocument => {
 if (JSON.stringify(withoutOwn(existingTables)) !== JSON.stringify(withoutOwn(generatedTables))) {
   throw new Error(`${configPath}: rewriting it would change a setting outside the agent's own tables; nothing written`);
 }
+/** Whether a deny reaches `server`'s tools and nothing there is turned off for it: a pattern counts as held once one tool is. */
+const isUnheld = (rule: string, server: string): boolean => {
+  const own = valueAt(generatedTables, 'mcp_servers', server);
+  const prefix = `mcp__${server}__`;
+  const [fixed = ''] = rule.split('*');
+  const reaches =
+    rule === `mcp__${server}` || rule.startsWith(prefix) || (rule.includes('*') && prefix.startsWith(fixed));
+  return (
+    reaches &&
+    valueAt(own, 'enabled') !== false &&
+    !stringsOf(valueAt(own, 'disabled_tools')).some((tool) => coversTool(rule, `${prefix}${tool}`))
+  );
+};
 // The agent's own server refuses what the home denies.
 const unheldDenies = settingList('deny').filter((rule) =>
-  Object.keys(mirroredServers).some((name) => rule === `mcp__${name}` || rule.startsWith(`mcp__${name}__`))
+  Object.keys(mirroredServers).some((server) => isUnheld(rule, server))
 );
 const userSandboxKeys = ['sandbox_mode', 'sandbox_workspace_write'].filter((key) => key in userCodex.config);
 const notes = [
@@ -615,7 +628,7 @@ const notes = [
     : []),
   ...(unheldDenies.length > 0
     ? [
-        `Codex has no rule that holds these denies of this home on its other MCP servers: ${unheldDenies.join(', ')}. To keep such a tool off, name it in that server's disabled_tools in ${configPath}`
+        `Codex doesn't hold these denies of this home on its other MCP servers: ${unheldDenies.join(', ')}. To keep such a tool off, name it in that server's disabled_tools in ${configPath}`
       ]
     : []),
   ...(dropsOldReviewer

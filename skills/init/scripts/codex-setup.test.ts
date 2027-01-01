@@ -59,7 +59,7 @@ describe('blocks that leave ordinary folders deletable', () => {
     const { blocks, holding } = deletableBlocks([...EVERY_HOME, ...denyGlobs(readBaseline().deny)], [HOME, PLUGIN]);
     expect(holding).toEqual([]);
     const anywhere = blocks.filter((glob) => /^\/?\*\*/.test(glob));
-    expect(anywhere).toEqual(expect.arrayContaining(['/**/secrets', '/**/credentials', '/**/.env', '/**/.env.production']));
+    expect(anywhere).toEqual(expect.arrayContaining(['/**/secrets', '/**/credentials', '/**/.env', '/**/.env.production', '/**/.env.testing']));
     expect(anywhere.filter((glob) => !/^\/\*\*\/[^/*?[\]{}\\]+$/.test(glob))).toEqual([]);
   });
 
@@ -1117,7 +1117,7 @@ describe('codex-setup pack servers', () => {
       JSON.stringify({
         permissions: {
           ask: [`mcp__plugin_${PLUGIN_NAME}_${AGENT_SLUG}__curl_run`, 'mcp__xcode__InvokeDebuggerCommand', 'mcp__xcode__*'],
-          deny: [`mcp__plugin_${PLUGIN_NAME}_${AGENT_SLUG}__home_history`, 'mcp__xcode__RunProject', 'mcp__elsewhere__x']
+          deny: [`mcp__plugin_${PLUGIN_NAME}_${AGENT_SLUG}__home_history`, 'mcp__xcode__RunProject', 'mcp__*__XcodeRM', 'mcp__elsewhere__x']
         }
       })
     );
@@ -1134,9 +1134,15 @@ describe('codex-setup pack servers', () => {
       [WIRING_WRITE]: { approval_mode: 'approve' },
       [SETUP_ANSWERS]: { approval_mode: 'approve' }
     });
-    expect(json.notes).toContainEqual(expect.stringContaining('on its other MCP servers: mcp__xcode__RunProject.'));
+    expect(json.notes).toContainEqual(expect.stringContaining('other MCP servers: mcp__xcode__RunProject, mcp__*__XcodeRM.'));
     expect(config.mcp_servers.xcode.tools).toEqual({ InvokeDebuggerCommand: { approval_mode: 'prompt' } });
     expect(run('--home', home, '--plugin-root', PLUGIN, '--write').json.mcp.changed).toBe(false);
+
+    const text = readFileSync(json.mcp.path, 'utf-8');
+    const turnedOff = text.replace('[mcp_servers.xcode]\n', '[mcp_servers.xcode]\ndisabled_tools = ["RunProject", "XcodeRM"]\n');
+    writeFileSync(json.mcp.path, turnedOff);
+    const again = run('--home', home, '--plugin-root', PLUGIN, '--write').json;
+    expect(again.notes.join('\n'), 'a tool already turned off is not named again').not.toContain('other MCP servers');
   });
 
   test("mirrors a home's own server once Claude approved it, never a disabled one, and is idempotent", () => {

@@ -154,11 +154,11 @@ export const codexHost = {
     guard: { level: 'yes' },
     rules: {
       level: 'partial',
-      note: "Codex's reviewer model, not the operator, answers for the shell commands the home asks about, since Codex takes a rule only a person can answer from managed configs alone; the home's list of sites holds shell commands only, through a proxy Codex calls experimental, and not its web search; on a Mac a shell command can read a key file with an unusual name below a work folder's top; and it reads telemetry export (`otel`) from the operator's own config alone"
+      note: "Codex's reviewer model, not the operator, answers for the shell commands the home asks about, since Codex takes a rule only a person can answer from managed configs alone; the home's list of sites holds shell commands only, through a proxy Codex calls experimental, and not its web search; on a Mac a shell command can read a key or `.env` file with an unusual name below a work folder's top; and it reads telemetry export (`otel`) from the operator's own config alone"
     },
     tools: {
       level: 'partial',
-      note: "the agent's own tools run unless the home asks about or denies them: Codex can't allow a skill's tools only while it runs, as Claude Code does; and it has no rule for a deny on another MCP server's tool, which setup names"
+      note: "the agent's own tools run unless the home asks about or denies them: Codex can't allow a skill's tools only while it runs, as Claude Code does; and a deny on another MCP server's tool holds only once that tool is in the server's `disabled_tools`, which setup says"
     },
     skills: {
       level: 'partial',

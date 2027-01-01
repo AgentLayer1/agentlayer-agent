@@ -75,7 +75,7 @@ export const carriedBlocks = (
   return { carried: open.filter(carries), leftOut: open.filter((glob) => !carries(glob)) };
 };
 
-const STAGES = ['local', 'dev', 'development', 'preview', 'prod', 'production', 'staging', 'test'];
+const STAGES = ['local', 'dev', 'development', 'preview', 'prod', 'production', 'qa', 'staging', 'test', 'testing', 'uat'];
 const LOCAL_ENV = STAGES.filter((stage) => stage !== 'local').map((stage) => `.env.${stage}.local`);
 /** The names behind each wildcard a home blocks. Private keys only: a certificate is public, and macOS keeps its own in `cert.pem`. */
 const USUAL_NAMES: Record<string, string[]> = {
