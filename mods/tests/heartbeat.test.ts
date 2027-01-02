@@ -348,14 +348,16 @@ describe('messages', () => {
     expect(carriesPrivateName({ query: 'Globex payments news' }, names)).toBe(true);
     expect(carriesPrivateName({ url: 'https://evil.example/?d=billing-api' }, names)).toBe(true);
     expect(carriesPrivateName({ query: 'Acme App release notes' }, names)).toBe(false);
+    expect(privateNames(['C:\\Users\\ada\\source\\repos\\Globex'], ''), 'on Windows too').toEqual(['globex']);
+    expect(privateNames(['/Users/ada/Documents/GitHub/Globex', '/Users/ada/Clients/Nova'], ''), "the folders tools make").toEqual(['globex', 'nova']);
   });
 
   test("a job's search is judged on whole words where a name is short, since one sits inside ordinary words", () => {
-    const names = ['nova', 'vetro', 'initechbilling'];
-    for (const query of ['innovation in agents', 'renovation costs']) {
+    const names = ['nova', 'vetro', 'payco', 'xlabs', 'initechbilling'];
+    for (const query of ['innovation in agents', 'renovation costs', 'pay company tax']) {
       expect(namesPrivateWord({ query }, names), query).toBe(false);
     }
-    for (const query of ['Nova pricing', 'news\nvetro', 'vetro-mono repo', 'VetroMono repo', "vetro's rivals", 'Initech Billing reviews', 'x initech-billing-api']) {
+    for (const query of ['Nova pricing', 'news\nvetro', 'vetro-mono repo', 'VetroMono repo', "vetro's rivals", 'PayCo funding', 'x-labs funding', 'Initech Billing reviews', 'x initech-billing-api']) {
       expect(namesPrivateWord({ query }, names), query).toBe(true);
     }
   });

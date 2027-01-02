@@ -200,8 +200,8 @@ const ideaModel = (entry, heartbeat, requested = {}) => {
 
 const SHARED_AREAS = ['needs', 'proposals', 'notes', 'later', 'tasks'];
 
-// Every agent's inbox and tasks as one. Each item keeps the agent it came from, and its row sends every press there (`deskRow`), so
-// none goes to another home. An agent's projects, goals, reports and jobs stay on its own page.
+// Every agent's inbox and tasks as one. Each item keeps the agent it came from, and its row sends every press there
+// (`deskRow`), so none goes to another home. An agent's projects, goals, reports and jobs stay on its own page.
 const everyoneModel = (agents, requestsOf = () => ({})) => {
   const all = agents.map(({ home, entry, heartbeat }) => {
     const model = ideaModel(entry, heartbeat, requestsOf(home));

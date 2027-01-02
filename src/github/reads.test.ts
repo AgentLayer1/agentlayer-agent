@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { classifyFetchFailure, fastForwardBranch, isPermissionDenied, isRejectedToken, parseGitHubRemote, prListArgs, tokenFor, tools } from './reads';
+import { asksForLogin, classifyFetchFailure, fastForwardBranch, isPermissionDenied, isRejectedToken, parseGitHubRemote, prListArgs, tokenFor, tools } from './reads';
 
 describe('parseGitHubRemote', () => {
   test('SSH remote', () => {
@@ -229,14 +229,20 @@ describe('github_fast_forward with no token', () => {
     expect(git(open, 'rev-parse', 'main')).toBe(git(seed, 'rev-parse', 'main'));
   });
 
-  test('says a repo that needs a token has none, and changes nothing', async () => {
-    git(open, 'remote', 'set-url', 'origin', 'git@github.com:acme/private.git');
+  test('a fetch that fails for another reason is never blamed on the missing token, and changes nothing', async () => {
+    git(open, 'remote', 'set-url', 'origin', 'git@github.com:acme/gone.git');
     const before = git(open, 'rev-parse', 'main');
     const said = await pull({ repos: [open] });
-    expect(said).toContain('NOT_CONFIGURED');
-    expect(said).toContain('GITHUB_TOKEN_ACME');
+    expect(said).toContain('FETCH_FAILED');
+    expect(said).not.toContain('GITHUB_TOKEN_ACME');
     expect(git(open, 'rev-parse', 'main')).toBe(before);
   });
+});
+
+test("only GitHub's request for a login means a repo needs a token", () => {
+  expect(asksForLogin("fatal: could not read Username for 'https://github.com': terminal prompts disabled")).toBe(true);
+  expect(asksForLogin("error: cannot lock ref 'refs/remotes/origin/main': File exists.")).toBe(false);
+  expect(asksForLogin("fatal: unable to access 'https://github.com/acme/app.git/': The requested URL returned error: 503")).toBe(false);
 });
 
 describe('classifyFetchFailure', () => {

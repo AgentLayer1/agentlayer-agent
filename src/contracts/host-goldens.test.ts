@@ -230,6 +230,19 @@ describe.skipIf(!POSIX_GIT)('session start, per host and home state', () => {
     expect(cli(home, ['session-start', '--hook-protocol=claude'], { env })).toMatchSnapshot();
   });
 
+  test('Claude Code records a session at rest from its start, and leaves one at work as it is', () => {
+    const home = makeHome('initialized');
+    const file = resolve(home, RUNTIME_DIR, 'live', 'sessions', `claude-${SESSION_ID}.json`);
+    const start = (source: string) => {
+      const stdin = JSON.stringify({ session_id: SESSION_ID, cwd: home, hook_event_name: 'SessionStart', source });
+      cli(home, ['session-start', '--hook-protocol=claude'], { env: { CLAUDE_PROJECT_DIR: home }, stdin });
+      return JSON.parse(readFileSync(file, 'utf-8')).state;
+    };
+    expect(start('resume')).toBe('idle');
+    cli(home, ['session-state', `--session-id=${SESSION_ID}`, '--state=working'], { env: { CLAUDE_PROJECT_DIR: home } });
+    expect(start('compact')).toBe('working');
+  });
+
   test.each(kinds)('Codex, %s home', (kind) => {
     const home = makeHome(kind);
     expect(cli(home, ['session-start', '--hook-protocol=codex', `--home=${home}`])).toMatchSnapshot();
