@@ -35,6 +35,10 @@ the flag typed a second time. So Codex stops when its terminal closes, unless th
    account it had.
    When it stops, it says why and what to do: relay that.
 
+   It ends by printing step 3's line, so say when you hand it over that they can sign in right after and come back once.
+   Their next "done" then covers both: ask whether the sign-in worked only when they say they stopped before it, and
+   never hand over step 3 a second time.
+
    **On Windows** it says to paste the function by hand: hand over
    `if (!(Test-Path $PROFILE.CurrentUserAllHosts)) { New-Item -ItemType File -Force $PROFILE.CurrentUserAllHosts | Out-Null }; code $PROFILE.CurrentUserAllHosts`,
    then the operator pastes `<plugin root>/templates/shell/agent.ps1` at the end, deleting an older `function agent {`

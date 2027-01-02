@@ -2,7 +2,7 @@ import { afterAll, expect, test } from 'bun:test';
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { ASK_OPERATOR_FLAG, WIRING_WRITE_FLAG } from '@/hooks/policy';
+import { ASK_OPERATOR_FLAG, SETUP_ANSWERS_FLAG, WIRING_WRITE_FLAG } from '@/hooks/policy';
 import { HOME_MARKER_FILES, PLUGIN_SOURCE_ROOT, RUNTIME_DIR, pluginName } from '@/shared/naming';
 
 const HOME = realpathSync(mkdtempSync(join(tmpdir(), 'ask-operator-')));
@@ -77,7 +77,7 @@ const landed = (file: string): boolean => existsSync(join(HOME, '.claude', 'rule
 
 test('a write to the wiring waits for the operator, who sees what it would write, and lands only on a yes', async () => {
   const refused = await call('wiring_write', write('no.md'), { action: 'decline' });
-  expect(refused.questions).toEqual(['Let the agent run wiring_write?\npath: .claude/rules/no.md\ncontent: # Acme\n']);
+  expect(refused.questions).toEqual(['Let the agent change its own settings?\npath: .claude/rules/no.md\ncontent: # Acme\n']);
   expect(refused.isError).toBe(true);
   expect(refused.text).toContain("didn't run");
   expect(landed('no.md')).toBe(false);
@@ -85,6 +85,20 @@ test('a write to the wiring waits for the operator, who sees what it would write
   const accepted = await call('wiring_write', write('yes.md'), { action: 'accept' });
   expect(accepted.isError).toBe(false);
   expect(landed('yes.md')).toBe(true);
+}, 30_000);
+
+test('the setup answers are asked about in plain words, the folder the agent may change included', async () => {
+  const args = { agent_name: 'Nova', home_timezone: 'Asia/Kuala_Lumpur', code_path: '/Users/ada/acme', writable_folder: '/Users/ada' };
+  const { questions } = await call('setup_answers', args, { action: 'decline', flags: [ASK_OPERATOR_FLAG, SETUP_ANSWERS_FLAG] });
+  expect(questions).toEqual([
+    [
+      'Save your setup answers in the agent’s settings?',
+      'Agent’s name: Nova',
+      'Home time zone: Asia/Kuala_Lumpur',
+      'Your main code folder: /Users/ada/acme',
+      'Folder the agent may change files in: /Users/ada'
+    ].join('\n')
+  ]);
 }, 30_000);
 
 test('a change to the settings is asked about by what it takes out and puts in, however long the file', async () => {
@@ -96,7 +110,7 @@ test('a change to the settings is asked about by what it takes out and puts in, 
   reset();
   expect(questions).toEqual([
     [
-      'Let the agent run wiring_write?',
+      'Let the agent change its own settings?',
       'path: .claude/settings.json',
       `- permissions.deny[]: "${denied}"`,
       `+ permissions.allow[]: "${denied}"`

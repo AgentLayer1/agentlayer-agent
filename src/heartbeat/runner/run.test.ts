@@ -147,6 +147,41 @@ describe('the runner', () => {
     });
   });
 
+  test('says each job’s start, its end as recorded, and what comes next once', async () => {
+    const said: string[] = [];
+    const view = (recent: object[]): void => {
+      mkdirSync(dirname(FILES.HEARTBEAT_VIEW), { recursive: true });
+      const next = [{ job: 'morning-brief', at: new Date(START + 24 * 60 * MINUTE).toISOString() }];
+      const standing = { 'needs-you': [], on: [], off: [] };
+      const rest = { v: 1, tickedAt: new Date(time).toISOString(), revision: 1, runner: null, running: [], waiting: [] };
+      writeFileSync(FILES.HEARTBEAT_VIEW, JSON.stringify({ ...rest, next, today: {}, jobs: standing, recent, inbox: {} }));
+    };
+    const hand = ({ token }: Seen): Partial<Answer> => ({ runs: [runOf('tidy-1', token)] });
+    const done = (): Partial<Answer> => {
+      view([{ job: 'tidy', at: '', outcome: 'changed', line: 'Tidied\u001b[2J two\nnotes' }]);
+      return {};
+    };
+    try {
+      view([]);
+      const { runner, jobs } = open([() => ({}), hand, done], { say: (line) => said.push(line) });
+      const live = opened(runner);
+      await live.pulse();
+      await after(live, 6);
+      jobs.get('tidy-1')?.end({ reason: 'answer', answer: 'changed: Tidied' });
+      await Bun.sleep(0);
+      await after(live);
+      await after(live, 6);
+    } finally {
+      rmSync(FILES.HEARTBEAT_VIEW, { force: true });
+    }
+    expect(said.map((line) => line.replace(/\d\d:\d\d/, 'HH:MM'))).toEqual([
+      'Next: morning-brief tomorrow HH:MM',
+      'HH:MM  tidy started',
+      'HH:MM  tidy done: Tidied [2J two notes',
+      'Next: morning-brief tomorrow HH:MM'
+    ]);
+  });
+
   test('an end waits for a tick that took it', async () => {
     const { runner, seen, jobs } = open([({ token }) => ({ runs: [runOf('tidy-1', token)] }), () => null]);
     const live = opened(runner);

@@ -4,7 +4,7 @@
  * hold one. A question a server asks, without opting in to review, still goes to the person.
  */
 import { FOLDERS } from '@/config';
-import { WIRING_WRITE, wiringTarget } from '@/hooks/policy';
+import { SETUP_ANSWERS, WIRING_WRITE, wiringTarget } from '@/hooks/policy';
 import { isRecord } from '@/shared/json-block';
 import { readTextIfExists } from '@/shared/text';
 
@@ -62,15 +62,28 @@ const wiringChange = (path: string, content: string): string[] => {
   return changes.length > 0 ? changes : ['It holds the same entries as now.'];
 };
 
+/** The questions a new operator meets, in words that say what a yes does; any other tool is asked about by its name. */
+const QUESTIONS = new Map([
+  [WIRING_WRITE, 'Let the agent change its own settings?'],
+  [SETUP_ANSWERS, 'Save your setup answers in the agent’s settings?']
+]);
+const SETUP_LABELS = new Map([
+  ['agent_name', 'Agent’s name'],
+  ['home_timezone', 'Home time zone'],
+  ['code_path', 'Your main code folder'],
+  ['writable_folder', 'Folder the agent may change files in']
+]);
+
 const questionFor = (tool: string, args: Record<string, unknown>): string => {
   const { path, content } = args;
+  const labelled = (key: string): string => (tool === SETUP_ANSWERS ? SETUP_LABELS.get(key) : undefined) ?? key;
   const details =
     tool === WIRING_WRITE && typeof path === 'string' && typeof content === 'string'
       ? [`path: ${path}`, ...wiringChange(path, content)]
       : Object.entries(args)
           .filter(([, value]) => value !== undefined)
-          .map(([key, value]) => `${key}: ${shown(value)}`);
-  return [`Let the agent run ${tool}?`, ...details].join('\n');
+          .map(([key, value]) => `${labelled(key)}: ${shown(value)}`);
+  return [QUESTIONS.get(tool) ?? `Let the agent run ${tool}?`, ...details].join('\n');
 };
 
 /** Throws unless the operator says yes. */

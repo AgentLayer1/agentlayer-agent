@@ -16,6 +16,7 @@ import { MINUTE_MS, clockOf, parseAnswer, parseJson } from '../../../mods/heartb
 import type { Answer, Run } from '../../../mods/types';
 import { startJob } from './job';
 import { beatLock, dropLock, holdsLock, takeLock } from './lock';
+import { endedLine, nextLine, startedLine } from './said';
 
 const log = baseLog.with('heartbeat');
 
@@ -39,6 +40,8 @@ export interface RunnerDeps {
   /** One `heartbeat tick`; null when it failed. */
   readonly tick?: (seen: Seen, stop: AbortSignal) => Promise<Answer | null>;
   readonly start?: (run: Run, holds: () => boolean) => EngineRun;
+  /** Takes each line for whoever watches the runner's window. */
+  readonly say?: (line: string) => void;
 }
 
 /** `heartbeat tick` in a process of its own, as Claude's runner asks it, so the rules are one and always the newest. */
@@ -101,7 +104,8 @@ export const openRunner = ({
   every,
   now = Date.now,
   tick = tickOnce,
-  start = (run, holds) => startJob(run, { host, holds, now })
+  start = (run, holds) => startJob(run, { host, holds, now }),
+  say = () => undefined
 }: RunnerDeps): Runner | { taken: string } => {
   const at = new Date(now()).toISOString();
   const token = `${id}@${now().toString(36)}`;
@@ -129,11 +133,35 @@ export const openRunner = ({
   let ticking: Promise<unknown> | undefined;
   let stopTick = new AbortController();
   let heard = Promise.withResolvers<void>();
+  /** The job each run not yet said to have ended is for. */
+  const names = new Map<string, string>();
+  let saidNext: string | undefined;
+
+  const sayEnds = (sent: Ends): void => {
+    const view = readView();
+    sent.forEach(({ agentId }) => {
+      const job = names.get(agentId);
+      if (job !== undefined && names.delete(agentId)) {
+        say(endedLine(job, view, now()));
+      }
+    });
+  };
+
+  const sayNext = (): void => {
+    const line = jobs.size === 0 ? nextLine(readView(), now()) : undefined;
+    if (line !== undefined && line !== saidNext) {
+      saidNext = line;
+      say(line);
+    }
+  };
 
   const begin = (run: Run): void => {
     // The run's own id names its worker: a runner never starts one twice.
     const job = start(run, holds);
     jobs.set(run.id, job);
+    names.set(run.id, run.job);
+    saidNext = undefined;
+    say(startedLine(run.job, now()));
     void job.ended.then(({ reason, answer }) => {
       jobs.delete(run.id);
       ends = [...ends, { agentId: run.id, reason, answer }];
@@ -176,6 +204,7 @@ export const openRunner = ({
     hasSlept = slept ? false : hasSlept;
     revision = answer.revision;
     nextAt = Date.parse(answer.nextAt) || now() + MINUTE_MS;
+    sayEnds(sent);
     return answer;
   };
 
@@ -207,6 +236,7 @@ export const openRunner = ({
       return;
     }
     answer.runs.filter((run) => run.runner === token && run.prompt && !run.agentId && !jobs.has(run.id)).forEach(begin);
+    sayNext();
   };
 
   const pulse = async (): Promise<Stay> => {
@@ -263,7 +293,7 @@ const LEFT: Readonly<Record<Left, string>> = {
 
 /** `heartbeat run`: holds the heartbeat until it is stopped, loses the lock, or the plugin is updated. */
 export const runHere = async (deps: RunnerDeps): Promise<number> => {
-  const runner = openRunner(deps);
+  const runner = openRunner({ say: console.log, ...deps });
   if ('taken' in runner) {
     console.error(runner.taken);
     return 1;
