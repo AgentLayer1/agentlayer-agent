@@ -119,6 +119,8 @@ you a question and take the answer in the inbox. Knowledge, projects and reports
   the first. Pruning old notes takes only dated Markdown files.
 - The shell guard and the home's denied commands missed what followed a quoted `<<EOF` or a `1<<20`, and a
   wrapper such as `sudo` behind another command.
+- A heartbeat job's git, which may only read, could write a file through an option in braces, or run a program
+  from a repository the job had made itself.
 - `database_query` could leave its read-only transaction with a `COMMIT;` in front. Dropping a fork no longer
   removes a `DATABASE_URL` you set yourself.
 - `curl_run` could show a `-u` pair in base64, and `web_read` took a Tailscale address for a public one.
@@ -143,7 +145,10 @@ you a question and take the answer in the inbox. Knowledge, projects and reports
 ### Upgrade
 - `script: required` — run skills/upgrade/scripts/1.8.2.ts. It does something only in a home that keeps
   `knowledge/`, `projects/` or `reports/` elsewhere: it copies them in, keeps both files where two differ, and
-  leaves the old folder for you to delete.
+  leaves the old folder for you to delete. In a Codex session, look in the operator's shell profile for
+  `AGENT_KNOWLEDGE`, `AGENT_PROJECTS` and `AGENT_REPORTS` before running it: Codex doesn't pass them to the
+  script, which would then copy nothing and still report success. Put each one you find in `env` in the home's
+  `.claude/settings.local.json`, and the script copies the folder in and takes the line out again.
 - `template/AGENTS.md: mandatory` — the home's folders are named directly; Knowledge Structure adds
   `extensions/delegation.md`; the lines on recent git activity are corrected.
 - `template/CLAUDE.md: mandatory` — the bridge imports the home's own `knowledge/` and `projects/`. Nothing
