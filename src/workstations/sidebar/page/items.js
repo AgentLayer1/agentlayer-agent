@@ -59,7 +59,7 @@ const prioritiesOf = (tasks) => {
   const important = tasks.filter((task) => priorityRank(task) < 3 || task.status === 'active')
     .sort((left, right) => priorityRank(left) - priorityRank(right) || (left.due || '9999').localeCompare(right.due || '9999'));
   const leaders = important.filter((task, index) => task.priority === 'P0'
-    || important.findIndex((other) => other.project === task.project) === index);
+    || important.findIndex((other) => other.project === task.project && other.home === task.home) === index);
   return [...leaders, ...important.filter((task) => !leaders.includes(task))];
 };
 
@@ -198,30 +198,31 @@ const ideaModel = (entry, heartbeat, requested = {}) => {
   return { source: entry, data, groups, cards, lists, byKey, home, goals, due: dueCountsOf(entry), queues: (items) => queuesOf(data, items) };
 };
 
-const MESSAGE_AREAS = ['needs', 'proposals', 'notes', 'later'];
+const SHARED_AREAS = ['needs', 'proposals', 'notes', 'later', 'tasks'];
 
-// Every agent's inbox as one. Each item keeps the agent it came from, and its row sends every press there (`deskRow`), so
-// none goes to another home. An agent's work, reports and jobs stay on its own page.
+// Every agent's inbox and tasks as one. Each item keeps the agent it came from, and its row sends every press there (`deskRow`), so
+// none goes to another home. An agent's projects, goals, reports and jobs stay on its own page.
 const everyoneModel = (agents, requestsOf = () => ({})) => {
   const all = agents.map(({ home, entry, heartbeat }) => {
     const model = ideaModel(entry, heartbeat, requestsOf(home));
     const agent = entry.emoji + ' ' + entry.name;
     const keyed = (key) => home + '/' + key;
     const own = (item) => ({
-      ...item, home, agent, key: keyed(item.key), keys: (item.keys || []).map(keyed), related: item.related.map(keyed),
-      tags: [...item.tags, entry.name], question: item.question && { ...item.question, id: keyed(item.question.id) }
+      ...item, home, agent, key: keyed(item.key), keys: (item.keys || []).map(keyed), related: (item.related || []).map(keyed),
+      tags: [...(item.tags || []), entry.name], question: item.question && { ...item.question, id: keyed(item.question.id) }
     });
     const queues = (items) => model.queues(items.filter((item) => item.home === home))
       .map((action) => ({ ...action, home, label: action.label + ' · ' + agent }));
     return { model, own, queues };
   });
   const gather = (pick) => all.flatMap(({ model, own }) => pick(model).map(own));
-  const groups = Object.fromEntries(MESSAGE_AREAS.map((area) => [area, gather((model) => model.groups[area])]));
+  const groups = Object.fromEntries(SHARED_AREAS.map((area) => [area, gather((model) => model.groups[area])]));
   const cards = gather((model) => model.cards).sort((left, right) => Date.parse(right.at) - Date.parse(left.at));
   return {
     // Not the heartbeats: a tick alone changes nothing this page shows, and drawing again would lose a selection.
-    source: agents.map(({ entry }) => entry), isEveryone: true, groups, byKey: byKeyOf(groups),
-    lists: { ...stacksOf(groups.needs, cards), later: groups.later }, queues: (items) => all.flatMap(({ queues }) => queues(items))
+    source: agents.map(({ entry }) => entry), isEveryone: true, groups: { ...groups, goals: [] }, byKey: byKeyOf(groups),
+    due: dueCountsOf({ tasks: agents.flatMap(({ entry }) => entry.tasks) }),
+    lists: { ...stacksOf(groups.needs, cards), later: groups.later, priorities: prioritiesOf(groups.tasks) }, queues: (items) => all.flatMap(({ queues }) => queues(items))
   };
 };
 

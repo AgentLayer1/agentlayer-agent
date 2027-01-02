@@ -81,7 +81,7 @@ you a question and take the answer in the inbox. Knowledge, projects and reports
   start as one queue in one session. A card that holds a draft shows its text, with Copy.
 - The sidebar's work card opens on what is underway: each active thread and its next step.
 - The evening wrap names what the jobs did without being asked.
-- With a new enough Oppi for Mac, one tab gathers every agent's inbox.
+- With a new enough Oppi for Mac, one tab gathers every agent's inbox and most pressing tasks.
 - `task archive` files every finished task away.
 
 ### Changed

@@ -10,8 +10,7 @@ const state = { work: '', inbox: 'stacks', query: '', open: new Set(['inbox', 'w
 let entry;
 let heartbeat = null;
 let model;
-// Each Run now the heartbeat took, by job, until a tick shows it.
-// Each job's Run now this page handed over, by home and job; '' is the home of an agent's own page.
+// Each Run now this page handed over, by home and job, until a tick shows it; '' is the home of an agent's own page.
 const requested = {};
 const requestsOf = (home = '') => (requested[home] ||= {});
 
