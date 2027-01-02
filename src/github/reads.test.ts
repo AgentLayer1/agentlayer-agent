@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { classifyFetchFailure, fastForwardBranch, isPermissionDenied, isRejectedToken, parseGitHubRemote, prListArgs, tokenFor } from './reads';
+import { classifyFetchFailure, fastForwardBranch, isPermissionDenied, isRejectedToken, parseGitHubRemote, prListArgs, tokenFor, tools } from './reads';
 
 describe('parseGitHubRemote', () => {
   test('SSH remote', () => {
@@ -184,6 +184,58 @@ describe('fastForwardBranch', () => {
 
     expect(report.status).toBe('AHEAD');
     expect(git(clone, 'rev-parse', 'aheadbr')).toBe(before);
+  });
+});
+
+describe('github_fast_forward with no token', () => {
+  const keys = Object.keys(process.env).filter((key) => key.startsWith('GITHUB_TOKEN'));
+  const saved = keys.map((key) => [key, process.env[key]] as const);
+  const server = join(root, 'server');
+  const open = join(root, 'open');
+  const pull = async (args: { repos?: string[] }): Promise<string> => {
+    const tool = tools.find(({ name }) => name === 'github_fast_forward');
+    return String(await tool?.handler(args));
+  };
+  beforeAll(() => {
+    keys.forEach((key) => delete process.env[key]);
+    execFileSync('git', ['clone', '-q', '--bare', upstream, join(server, 'acme', 'app.git')]);
+    execFileSync('git', ['clone', '-q', '-b', 'main', join(server, 'acme', 'app.git'), open]);
+    git(open, 'remote', 'set-url', 'origin', 'git@github.com:acme/app.git');
+    // GitHub's address lands on the local server, so the fetch is real and reaches no network.
+    git(open, 'config', `url.file://${server}/.insteadOf`, 'https://github.com/');
+    git(seed, 'checkout', '-q', 'main');
+    commit(seed, 'f', 'a3\n', 'a3');
+    git(seed, 'push', '-q', join(server, 'acme', 'app.git'), 'main');
+  });
+  afterAll(() => saved.forEach(([key, value]) => (process.env[key] = value)));
+
+  test('leaves the configured checkouts alone, and brings a public one it was named current', async () => {
+    const before = git(open, 'rev-parse', 'main');
+    const codePath = process.env.AGENT_CODE_PATH;
+    process.env.AGENT_CODE_PATH = open;
+    try {
+      const said = await pull({});
+      expect(said).toContain(open);
+      expect(said).toContain('NOT_CONFIGURED');
+    } finally {
+      if (codePath === undefined) {
+        delete process.env.AGENT_CODE_PATH;
+      } else {
+        process.env.AGENT_CODE_PATH = codePath;
+      }
+    }
+    expect(git(open, 'rev-parse', 'main')).toBe(before);
+    expect(await pull({ repos: [open] })).toContain('UPDATED');
+    expect(git(open, 'rev-parse', 'main')).toBe(git(seed, 'rev-parse', 'main'));
+  });
+
+  test('says a repo that needs a token has none, and changes nothing', async () => {
+    git(open, 'remote', 'set-url', 'origin', 'git@github.com:acme/private.git');
+    const before = git(open, 'rev-parse', 'main');
+    const said = await pull({ repos: [open] });
+    expect(said).toContain('NOT_CONFIGURED');
+    expect(said).toContain('GITHUB_TOKEN_ACME');
+    expect(git(open, 'rev-parse', 'main')).toBe(before);
   });
 });
 

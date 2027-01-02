@@ -258,7 +258,8 @@ const BRANCH_SLOTS = [
  * (osxkeychain), so the operator's broader git credential can never be used for this fetch —
  * the read-only token is the only capability in play.
  */
-const CREDENTIAL_ARGS = ['-c', 'credential.helper=', '-c', 'credential.helper=!gh auth git-credential'] as const;
+const NO_CREDENTIAL_ARGS = ['-c', 'credential.helper='] as const;
+const CREDENTIAL_ARGS = [...NO_CREDENTIAL_ARGS, '-c', 'credential.helper=!gh auth git-credential'] as const;
 
 const RepoSyncStatus = {
   Synced: 'SYNCED',
@@ -437,7 +438,7 @@ export const fastForwardBranch = async (
  * rewritten, so an SSH remote keeps working for the operator's own pushes. `path` is already
  * absolute — tilde expansion happens once, at the boundary.
  */
-const syncRepo = async (path: string): Promise<RepoSyncReport> => {
+const syncRepo = async (path: string, { isNamed }: { isNamed: boolean }): Promise<RepoSyncReport> => {
   if (!(await isMainCheckout(path))) {
     return { repo: path, status: RepoSyncStatus.NotAMainCheckout, branches: [] };
   }
@@ -463,28 +464,40 @@ const syncRepo = async (path: string): Promise<RepoSyncReport> => {
       branches: []
     };
   }
-  if (!credential) {
-    return {
-      repo: path,
-      slug,
-      status: RepoSyncStatus.NotConfigured,
-      detail: `No token for ${owner}: add ${githubTokenKeyFor(owner)} to the secrets store.`,
-      branches: []
-    };
+  const notConfigured: RepoSyncReport = {
+    repo: path,
+    slug,
+    status: RepoSyncStatus.NotConfigured,
+    detail: `No token for ${owner}: add ${githubTokenKeyFor(owner)} to the secrets store.`,
+    branches: []
+  };
+  if (!credential && !isNamed) {
+    return notConfigured;
   }
 
   const fetched = await runGit(
     path,
-    [...CREDENTIAL_ARGS, 'fetch', '--prune', `https://github.com/${slug}.git`, '+refs/heads/*:refs/remotes/origin/*'],
-    { GITHUB_TOKEN: credential.value, GIT_TERMINAL_PROMPT: '0' }
+    [
+      ...(credential ? CREDENTIAL_ARGS : NO_CREDENTIAL_ARGS),
+      'fetch',
+      '--prune',
+      `https://github.com/${slug}.git`,
+      '+refs/heads/*:refs/remotes/origin/*'
+    ],
+    // An empty GIT_ASKPASS keeps git from opening a password window where the terminal prompt is off.
+    { ...(credential && { GITHUB_TOKEN: credential.value }), GIT_TERMINAL_PROMPT: '0', GIT_ASKPASS: '' }
   );
   if (fetched.code !== 0) {
+    const reason = classifyFetchFailure(fetched.stderr);
+    if (!credential && reason !== FetchFailureReason.Network) {
+      return notConfigured;
+    }
     return {
       repo: path,
       slug,
       status: RepoSyncStatus.FetchFailed,
-      reason: classifyFetchFailure(fetched.stderr),
-      detail: `${fetched.stderr.split('\n').filter(Boolean).at(-1) ?? ''} (as ${credential.key})`,
+      reason,
+      detail: `${fetched.stderr.split('\n').filter(Boolean).at(-1) ?? ''} (${credential ? `as ${credential.key}` : 'with no token'})`,
       branches: []
     };
   }
@@ -1007,7 +1020,7 @@ export const tools: ToolDef[] = [
   defineTool({
     name: 'github_fast_forward',
     description:
-      "Fast-forward the default branches (main||master and develop||dev) of the configured local checkouts so the agent grounds against current code. Authenticates with the repo owner's token (GITHUB_TOKEN_<OWNER>, else GITHUB_TOKEN) over HTTPS — one fetch per repo — then does every ref update locally; the checkout's own remote (SSH or otherwise) is neither used for transport nor rewritten. Strictly forward-only: never checks out, stashes, resets, rebases, cleans, or commits, and a dirty, diverged, or worktree-held branch is reported rather than resolved. Reports rather than throws when the GitHub pack isn't configured, or a repo's owner has no token, so a caller can carry on. Returns per-repo status (SYNCED / NOT_CONFIGURED / NOT_A_MAIN_CHECKOUT / NOT_GITHUB / FETCH_FAILED with a reason, TOKEN_UNREADABLE when the owner's token is in the secret store and couldn't be read) and per-branch status (UPDATED / CURRENT / AHEAD / SKIPPED_DIRTY / CLAIMED_BY_WORKTREE / NOT_FAST_FORWARD).",
+      "Fast-forward the default branches (main||master and develop||dev) of the configured local checkouts so the agent grounds against current code. Authenticates with the repo owner's token (GITHUB_TOKEN_<OWNER>, else GITHUB_TOKEN) over HTTPS — one fetch per repo — then does every ref update locally; the checkout's own remote (SSH or otherwise) is neither used for transport nor rewritten. Strictly forward-only: never checks out, stashes, resets, rebases, cleans, or commits, and a dirty, diverged, or worktree-held branch is reported rather than resolved. A checkout named in repos whose owner has no token is fetched with none, which a public repo allows. Reports rather than throws when the GitHub pack isn't configured, or a repo needs a token its owner has none of, so a caller can carry on. Returns per-repo status (SYNCED / NOT_CONFIGURED / NOT_A_MAIN_CHECKOUT / NOT_GITHUB / FETCH_FAILED with a reason, TOKEN_UNREADABLE when the owner's token is in the secret store and couldn't be read) and per-branch status (UPDATED / CURRENT / AHEAD / SKIPPED_DIRTY / CLAIMED_BY_WORKTREE / NOT_FAST_FORWARD).",
     inputSchema: {
       repos: z
         .array(z.string())
@@ -1032,7 +1045,8 @@ export const tools: ToolDef[] = [
           detail: `No checkouts configured — set AGENT_CODE_PATH or AGENT_GIT_REPOS, or pass repos explicitly.`
         });
       }
-      if (!isDeclared(GITHUB_TOKEN_KEY) && githubTokenKeys().length === 0) {
+      const isNamed = (repos?.length ?? 0) > 0;
+      if (!isNamed && !isDeclared(GITHUB_TOKEN_KEY) && githubTokenKeys().length === 0) {
         return report({
           repos: paths.map((path) => ({ repo: path, status: RepoSyncStatus.NotConfigured, branches: [] })),
           detail: `No GitHub token set (GITHUB_TOKEN_<OWNER> or ${GITHUB_TOKEN_KEY}) — run /${PLUGIN_NAME}:configure-skills → GitHub pack. Checkouts were left untouched.`
@@ -1041,7 +1055,7 @@ export const tools: ToolDef[] = [
       // Repos are independent checkouts, so the ~1s authenticated fetches overlap. Safe only
       // because paths are deduped AFTER tilde expansion — two spellings of one repo would
       // otherwise race on the same .git.
-      const reports = await Promise.all(paths.map((path) => syncRepo(path)));
+      const reports = await Promise.all(paths.map((path) => syncRepo(path, { isNamed })));
       log.info(`github fast-forward → ${reports.length} repo(s)`);
       return report({ repos: reports });
     }

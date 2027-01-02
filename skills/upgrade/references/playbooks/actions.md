@@ -281,12 +281,18 @@ line (or a `file:` line naming one) is handled by name, whatever the home's copy
   operator under the same name) → read both and list what the shipped article says that
   the home's doesn't cover: a section, a rule, an example, matched by meaning rather than
   by line. Offer each addition on its own y/n, placed in the home article's section that
-  fits it (else appended as a new section). Nothing in the home's article is removed,
-  reworded or reordered, and its frontmatter stays except `updated`, which moves to today
-  when anything lands. Nothing new to offer → say nothing about that article.
+  fits it (else appended as a new section).
+  **A line the plugin wrote and has since corrected is replaced, never added to.** Compare
+  the earlier template, `$DATA_DIR/template-base/knowledge/concepts/<x>.md`, with the new
+  one: where a line changed and the home's article still holds the earlier one word for
+  word, offer the new line in its place, as shipped (no "as of v…"). An old line left
+  beside its correction contradicts it.
+  Nothing else in the home's article is removed, reworded or reordered, and its
+  frontmatter stays except `updated`, which moves to today when anything lands. Nothing
+  new to offer → say nothing about that article.
 
-The home's article is the operator's knowledge, so the shipped text is a source of
-additions, never a replacement.
+The home's article is the operator's knowledge, so beyond the plugin's own untouched lines
+the shipped text is a source of additions, never a replacement.
 
 **`IDENTITY.md`'s preamble and its `## Who` section are never reconciled either.** They
 hold the agent's persona — name, kind, vibe, emoji, avatar — which is the operator's,

@@ -127,8 +127,9 @@ again. **Stop.**
 **`GIT_CHECKOUT` → bring the plugin code current before reading versions.** Call
 `github_fast_forward` with `repos: ["<PLUGIN_ROOT>"]` — it runs outside the Bash
 sandbox (where SSH remotes have no agent access), fetches over HTTPS with the
-read-only PAT, and is strictly forward-only: a dirty, off-main, or diverged
-checkout is reported, never touched. Read its per-branch status:
+read-only PAT, or with none when the repo is public, and is strictly forward-only:
+a dirty, off-main, or diverged checkout is reported, never touched. Read its
+per-branch status:
 
 - `UPDATED` — code moved. The on-disk CHANGELOG and templates (what this skill
   applies) are now current: re-read `INSTALLED` from `plugin.json`, proceed with the
@@ -137,10 +138,9 @@ checkout is reported, never touched. Read its per-branch status:
 - `CURRENT` — already latest; proceed.
 - `SKIPPED_DIRTY` / `AHEAD` / `NOT_FAST_FORWARD` — a developer mid-work: say so,
   leave the checkout alone, proceed with what's on disk.
-- `NOT_CONFIGURED` (no GitHub pack) — fall back to a plain
-  `git -C "$PLUGIN_ROOT" pull --ff-only` in Bash, only when on `main` and clean;
-  if that fails (sandboxed transport can't auth), say the code may be stale and
-  proceed with what's on disk.
+- `NOT_CONFIGURED` (a private fork, and no token for it) / `FETCH_FAILED` — say the
+  code may be stale and proceed with what's on disk. Never pull in the shell instead:
+  the sandbox keeps SSH keys from it, so it asks the operator for nothing.
 
 Next, read [preflight](references/playbooks/preflight.md) and run Steps 0b and 0c, then Step 1 below.
 

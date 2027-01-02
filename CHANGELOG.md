@@ -138,6 +138,10 @@ you a question and take the answer in the inbox. Knowledge, projects and reports
 - History import left out worktrees kept away from their repository. The next import brings them once.
 - A run's card could name a report that isn't there.
 - The Windows setup guide dropped the packs given with `-Packs`.
+- An upgrade from a clone, in a home with no GitHub token, asked to run a `git pull` that the sandbox then
+  stopped. The plugin fetches its own public repo without a token now, and asks nothing.
+- An upgrade could leave an old line of the plugin's in a wiki article beside its correction. It now offers to
+  replace the line when you never changed it.
 
 ### Removed
 - `AGENT_KNOWLEDGE`, `AGENT_PROJECTS` and `AGENT_REPORTS`. The three folders always sit in the home, and
