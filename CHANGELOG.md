@@ -103,9 +103,9 @@ you a question and take the answer in the inbox. Knowledge, projects and reports
 - Codex and Antigravity get the home's `.claude/rules/` at session start: the ones for every file in full, the
   others by name.
 - Skills are named `$agentlayer:<name>` on Codex everywhere, the only form it starts.
-- The heartbeat's brain refresh has no shell any more and can't reach your code folders. It no longer updates
-  your checkouts; a sync still does.
-- A card whose session would begin by asking you something is sent back to its job, to ask on the card instead.
+- The heartbeat's brain refresh has no shell any more and can't reach your code folders, nor write the home's
+  `extensions/`. It no longer updates your checkouts; a sync still does.
+- A job whose session would begin by asking you something is told to ask it on the card instead.
 - Setting up with a repository straight in your user folder, or beside the home, lets the agent write that
   repository alone, not the folder around it.
 - A heartbeat's `web_search` on Codex uses a SerpAPI key when there is no Perplexity one.
