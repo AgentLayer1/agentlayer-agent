@@ -285,17 +285,63 @@ const pathWords = (commands: ShellCommand[], dialect: ShellDialect): string[] =>
           .map((word) => fromUserHome(word.text, dialect));
   });
 
+/** The bodies of the rules one list holds for shell commands. */
+const shellRules = (settings: Json, list: 'ask' | 'deny', powershell: boolean): string[] => {
+  const rules = rulesOf(settings, list);
+  return [...bodies(rules, 'Bash', '*'), ...(powershell ? bodies(rules, 'PowerShell', '*') : [])];
+};
+
+/** What the shell reads as more than words, once quoted text that expands nothing is taken out. */
+const BEYOND_WORDS: Record<ShellDialect, RegExp> = {
+  posix: /[$`"'\\(){}<>&\n#~*?[\]]/,
+  powershell: /[$`"'(){}<>&\n#~*?[\]@]/
+};
+const isWordsOnly = (command: string, dialect: ShellDialect): boolean =>
+  !BEYOND_WORDS[dialect].test(
+    command
+      .trim()
+      .replace(/'[^']*'|"[^"$`\\]*"/g, '')
+      .replaceAll('&&', '')
+  );
+
+/**
+ * Why a command is refused on a host whose own rules read only a command's first words, and only in a line of plain
+ * words: one the home denies, however it is spelled, or one it asks about, spelled so the host's rule can't see it
+ * (`git -C x push`, `( cd x && git push )`, `git push > log`). Spelled plainly, an ask is left to that rule.
+ */
+export const unseenByFirstWords = (command: string, settings: Json, dialect: ShellDialect): string | undefined => {
+  const powershell = dialect === 'powershell';
+  const [denies, asks] = [shellRules(settings, 'deny', powershell), shellRules(settings, 'ask', powershell)];
+  const holds = (rules: string[], text: string): boolean => rules.some((body) => matchesCommand(body, text, powershell));
+  const commands = scanShell(command, dialect);
+  const readings = commands.map((each) => ({
+    typed: each.words.map((word) => word.text).join(' '),
+    texts: [...normalized([each]), ...asTyped([each])]
+  }));
+  const denied = [command.trim(), ...readings.flatMap(({ texts }) => texts)].find((text) => holds(denies, text));
+  if (denied !== undefined) {
+    return `Blocked: \`${denied.slice(0, 120)}\` is denied in this home.`;
+  }
+  const isPlain = isWordsOnly(command, dialect);
+  const hidden = readings
+    .filter(({ typed }) => !(isPlain && holds(asks, typed)))
+    .flatMap(({ texts }) => texts)
+    .find((text) => holds(asks, text));
+  return (
+    hidden &&
+    `Blocked: this home asks about \`${hidden.slice(0, 120)}\`, and the rule that does can't see it written this way. ` +
+      'Run it as a command of its own that starts with those words, with the folder it works in as the working directory ' +
+      '(`workdir`), and no variables, brackets or redirects.'
+  );
+};
+
 const shellDecision = (command: string, bypass: boolean, context: PolicyContext, scope: Scope): PolicyDecision => {
   const commands = scanShell(command, scope.dialect);
   const texts = normalized(commands);
   // A rule written across a pipe (`curl *|sh*`) reads the whole line; the rest read each command.
   const matched = [command.trim(), ...texts, ...asTyped(commands)];
   const powershell = scope.dialect === 'powershell';
-  const shellRules = (list: 'ask' | 'deny'): string[] => {
-    const rules = rulesOf(context.settings, list);
-    return [...bodies(rules, 'Bash', '*'), ...(powershell ? bodies(rules, 'PowerShell', '*') : [])];
-  };
-  const denies = shellRules('deny');
+  const denies = shellRules(context.settings, 'deny', powershell);
   const denied = matched.find((text) => denies.some((body) => matchesCommand(body, text, powershell)));
   if (denied !== undefined) {
     return { decision: 'deny', reason: `\`${denied}\` is denied in this home.` };
@@ -306,7 +352,7 @@ const shellDecision = (command: string, bypass: boolean, context: PolicyContext,
   if (secret !== undefined) {
     return { decision: 'deny', reason: `\`${secret}\` is a file this home denies reading.` };
   }
-  const asks = shellRules('ask');
+  const asks = shellRules(context.settings, 'ask', powershell);
   const asked = matched.find((text) => asks.some((body) => matchesCommand(body, text, powershell)));
   if (asked !== undefined) {
     return { decision: 'force_ask', reason: `${FROM_CLAUDE}: \`${asked}\`.` };

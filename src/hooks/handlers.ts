@@ -127,8 +127,31 @@ export const runGuard = async (flag: Flag): Promise<number> => {
     return 0;
   }
   const { shellGuard } = await import('@/hooks/guard');
-  const refusal = shellGuard(call.command, cwd, FOLDERS.HOME, host.guard, { launch: host.launchDir() });
+  const refusal =
+    shellGuard(call.command, cwd, FOLDERS.HOME, host.guard, { launch: host.launchDir() }) ??
+    (await pastTheRules(call.command, host));
   return emit(host.guardReply(refusal || null));
+};
+
+/** What the host's own rules would miss. Settings that can't be read refuse nothing, since those rules still hold. */
+const pastTheRules = async (command: string, { guard }: HostAdapter): Promise<string | undefined> => {
+  if (!guard.rulesReadFirstWords) {
+    return undefined;
+  }
+  try {
+    const [{ unseenByFirstWords }, { readMergedSettings }] = await Promise.all([
+      import('@/hooks/policy'),
+      import('@/home/settings-scope')
+    ]);
+    return unseenByFirstWords(
+      command,
+      readMergedSettings(FOLDERS.HOME).merged,
+      guard.powershellOn(process.platform) ? 'powershell' : 'posix'
+    );
+  } catch (err) {
+    log.warn(`the home's command rules were not checked: ${err instanceof Error ? err.message : String(err)}`);
+    return undefined;
+  }
 };
 
 /**

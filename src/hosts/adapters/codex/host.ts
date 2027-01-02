@@ -218,7 +218,7 @@ export const codexHost = {
   // A Stop hook's reply is read as instructions for the turn, and `{}` is the one that asks for nothing.
   captureReply: (result, mode) => (mode === 'turn-end' ? { stdout: '{}\n', code: 0 } : resultReply(result)),
   recordsConversations: false,
-  guard: { cdCarries: false, powershellOn: (platform) => platform === 'win32' },
+  guard: { cdCarries: false, powershellOn: (platform) => platform === 'win32', rulesReadFirstWords: true },
   floor: {
     version: '0.175.0',
     why: 'a hook that runs in the background (the turn-end capture), the context limit that saves an overflow to a file, and a running session that refreshes plugin tools, skills, and hooks after an upgrade',

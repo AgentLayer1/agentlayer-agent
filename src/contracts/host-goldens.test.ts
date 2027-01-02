@@ -374,6 +374,22 @@ describe.skipIf(!POSIX_GIT)('the shell guard, per host', () => {
     expect(cli(home, ['guard', '--hook-protocol=antigravity', `--home=${home}`], { stdin })).toMatchSnapshot();
   });
 
+  test("a push the home's own Codex rule can't see is refused there, and left to Claude Code's rules elsewhere", () => {
+    const home = makeHome('initialized');
+    mkdirSync(resolve(home, '.claude'), { recursive: true });
+    writeFileSync(
+      resolve(home, '.claude', 'settings.json'),
+      JSON.stringify({ permissions: { ask: ['Bash(git push)', 'Bash(git push *)'] } })
+    );
+    const guarded = (host: string, command: string): string =>
+      JSON.stringify(cli(home, ['guard', `--hook-protocol=${host}`, `--home=${home}`], { stdin: payload(command, home) }));
+    expect(guarded('codex', 'git -C /tmp/acme push')).toContain('this home asks about');
+    expect(guarded('codex', 'git push origin main')).not.toContain('Blocked');
+    expect(guarded('claude', 'git -C /tmp/acme push')).not.toContain('Blocked');
+    writeFileSync(resolve(home, '.claude', 'settings.json'), '{ "permissions": ');
+    expect(guarded('codex', 'ls -la'), 'settings that do not parse stop no command').not.toContain('Blocked');
+  });
+
   test('a payload with unescaped backslashes is repaired and still guarded', () => {
     const home = makeHome('initialized');
     const stdin = `{"tool_input":{"command":"git commit --amend"},"cwd":"${home}","note":"C:\\Users\\acme"}`;

@@ -58,6 +58,10 @@ export interface GuardPolicy {
    */
   cdCarries: boolean;
   powershellOn: (platform: NodeJS.Platform) => boolean;
+  /**
+   * The host's own command rules read only a command's first words, so the guard refuses what slips past them.
+   */
+  rulesReadFirstWords?: true;
 }
 
 /** Every command that starts a session: the whole of what the Mac app agrees to run. */
