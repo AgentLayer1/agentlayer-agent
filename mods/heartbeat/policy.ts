@@ -1,7 +1,7 @@
-import { carriesEmail, carriesPrivateName } from '../shared/private-names';
+import { carriesEmail, carriesPrivateName, namesPrivateWord } from '../shared/private-names';
 import type { Run, RunKind } from '../types';
 import { SCOUT } from './agents';
-import { ENGINE_TOOLS, SHELL_RULE, agentTool, isInside, leavesMachine } from './beat';
+import { ENGINE_TOOLS, SHELL_RULE, agentTool, isInside, leavesMachine, searchesWeb } from './beat';
 
 /**
  * What a run may do, whichever engine carries it out: pure, so the Claude guard and any other runner hold a run to the
@@ -17,6 +17,9 @@ const HOST_TOOL_WRITES = "A responsibility's host tools only read; its writes go
 const OWN_TOOLS_ONLY = 'A heartbeat agent runs its own tools only.';
 const NO_EMAIL = "The scout's searches and fetches never carry an email address.";
 const NO_PRIVATE_NAME = "The scout's searches and fetches never carry a name from the operator's private folders.";
+const SEARCH_EMAIL = 'A web search never carries an email address. Search in general terms, without it.';
+const SEARCH_NAME =
+  "A web search never carries a name from the operator's private folders. Search in general terms, without it. A name the operator lets out is a line in knowledge/public.md, which only they add.";
 const HOME_ONLY = "The brain refresh writes inside the home only, never into a .git folder, the home's own state or its extensions, which say what runs may do.";
 
 export type Verdict = { decision: 'allow' } | { decision: 'deny'; reason: string };
@@ -176,14 +179,21 @@ const mayRun = (command: string, declared: readonly string[]): boolean => {
 
 /**
  * An agreement's run: its tools only (the host's must only read), its writes inside its own folders through any link and
- * never into git's own files, its shell commands by declared prefix or git that reads, one at a time, and proposals
- * under its own name.
+ * never into git's own files, its shell commands by declared prefix or git that reads, one at a time, its web searches
+ * without an email or a private name, and proposals under its own name.
  */
 const judgeAgreement = async (run: Run, { tool, input, isReadOnly }: Call, surroundings: Surroundings): Promise<Ruling> => {
   const { plugin, look } = surroundings;
   const { policy } = run;
   if (![...policy.tools, ...ENGINE_TOOLS].includes(tool)) {
     return deny(NOT_OWN_TOOL);
+  }
+  // It can read the whole home, so what it searches for is checked here, whatever its instructions say.
+  if (searchesWeb(plugin, tool) && carriesEmail(input)) {
+    return deny(SEARCH_EMAIL);
+  }
+  if (searchesWeb(plugin, tool) && namesPrivateWord(input, policy.privateNames ?? [])) {
+    return deny(SEARCH_NAME);
   }
   if (tool === 'Write' || tool === 'Edit') {
     return (await mayWrite(surroundings, pathOf(input), policy.writes, [DOT_GIT])) ? allow : deny(WRITE_OUTSIDE);

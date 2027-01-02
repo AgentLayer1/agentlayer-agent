@@ -109,6 +109,9 @@ you a question and take the answer in the inbox. Knowledge, projects and reports
 - `prep` does the small work first. It used to draft for the morning brief's picks; now it also takes the cards
   waiting in the inbox, one at a time and four a day at most, and can look things up: your shared calendar,
   Search Console where it's set up, and the web. A card that would have offered the work arrives with it done.
+- A heartbeat job's web search is refused when it carries an email address or the name of one of your private
+  folders, as the web scout's already was. Only its instructions kept those out before. It can't tell a figure, or
+  a name it has never seen.
 - Setting up with a repository straight in your user folder, or beside the home, lets the agent write that
   repository alone, not the folder around it.
 - A heartbeat's `web_search` on Codex uses a SerpAPI key when there is no Perplexity one.
@@ -174,6 +177,10 @@ you a question and take the answer in the inbox. Knowledge, projects and reports
   session and trust them; until then Codex runs none of them. Then restart your open Codex sessions.
 - `manual: optional` — Codex only: keep any key or `.env` file with an unusual name in a `secrets/` folder,
   which stays blocked whole.
+- `manual: optional` — only if you run a heartbeat: `prep`, on from the start, now works up to four times a day
+  and searches the web. To stop it, say "pause prep".
+- `manual: optional` — only if a job of your own searches for a name that is also one of your folders, such as a
+  ranking check: add that name under `## Names` in `knowledge/public.md`, or its search is refused.
 - `manual: optional` — only if a job of your own writes drafts for its cards, such as a copy of `prep`: have it
   end each draft with the line `<!-- notes -->`, its own notes under that. Without the line, the card links the
   draft and doesn't show its text.

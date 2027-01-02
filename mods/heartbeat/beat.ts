@@ -43,6 +43,10 @@ export const scoutTools = (plugin: string): string[] => [
 export const leavesMachine = (plugin: string, tool: string): boolean =>
   ![agentTool(plugin, 'note_add'), ...ENGINE_TOOLS].includes(tool);
 
+/** Whether a tool is a web search, whose words go to a company the operator never chose to tell. */
+export const searchesWeb = (plugin: string, tool: string): boolean =>
+  [agentTool(plugin, 'web_search'), agentTool(plugin, 'serpapi_search'), 'WebSearch'].includes(tool);
+
 /**
  * Tools the engine itself gives an agent: loading a deferred tool's schema, and handing the report back.
  */

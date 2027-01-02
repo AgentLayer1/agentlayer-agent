@@ -53,7 +53,7 @@ export interface Policy {
   readonly shell: Shell;
   readonly commands: readonly string[];
   readonly writes: readonly string[];
-  /** Set for the web scout: its calls that leave the machine carry no email and none of these names. */
+  /** Names that never leave the machine: in any call of the web scout's, and in a job's web searches. */
   readonly privateNames?: readonly string[];
   readonly answersDialogs: boolean;
   readonly proposesAs?: string;

@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, mock, test } from 'bun:test';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { HOME_MARKER_FILES, PLUGIN_SOURCE_ROOT, RUNTIME_DIR, pluginName } from '@/shared/naming';
 import { updateNotes } from '@/notes/ledger';
 import { HEALTH, healthOf, TICK_MAX_MS, TICK_STALE_MS } from '../../mods/heartbeat/contract';
@@ -530,6 +530,24 @@ describe('heartbeat tick, in process', () => {
   test("the web scout's private names hold every folder the runner's session can see, not only the home's settings'", async () => {
     const [scout] = (await builtRuns(scoutingHome(true), ['/Users/ada/Clients/Initech-billing'])).filter((run) => run.job === 'scout');
     expect(scout?.policy.privateNames).toContain('initechbilling');
+  }, 60_000);
+
+  test("a job that searches carries the private names, less the agent's own and what the operator made public", async () => {
+    const namesFor = async (tools: string): Promise<{ home: string; names?: readonly string[] }> => {
+      const home = homeOf();
+      write(home, `${RUNTIME_DIR}/live/heartbeat/runner.json`, runnerLock(minutesAgo(0)));
+      write(home, 'extensions/responsibilities/ada-reviews.md', JOB.replace('tools: [Read]', `tools: [${tools}]`));
+      write(home, 'knowledge/public.md', PUBLIC);
+      const runs = await builtRuns(home, ['/Users/ada/Clients/Initech-billing', '/Users/ada/Clients/acme-widgets']);
+      const run = runs.find((item) => item.job === 'ada-reviews');
+      expect(run, tools).toBeDefined();
+      return { home, names: run?.policy.privateNames };
+    };
+    const { home, names } = await namesFor('web_search, Read');
+    expect(names).toContain('initechbilling');
+    expect(names, 'public').not.toContain('acmewidgets');
+    expect(names, 'its own').not.toContain(basename(home).toLowerCase().replace(/[^a-z0-9]/g, ''));
+    expect((await namesFor('task_query, Read')).names, 'nothing it does reaches the web').toBeUndefined();
   }, 60_000);
 
   test("two new cards on the day's last notification send one, and a job that needs you still says so, uncounted", async () => {

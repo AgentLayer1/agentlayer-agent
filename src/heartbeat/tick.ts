@@ -2,6 +2,7 @@ import { FILES, FOLDERS, TIMEZONE } from '@/config';
 import { workRootsOf } from '@/home/work-roots';
 import { effectiveSettings } from '@/home/settings-scope';
 import { readLive } from '@/live/live';
+import { readPublic } from '@/notes/brief';
 import { nextBrief, recordLens } from '@/notes/command';
 import { notesProblem, readNotes } from '@/notes/ledger';
 import { capToday, notesOn, roomToday } from '@/notes/rules';
@@ -28,9 +29,9 @@ import { pluginName } from '@/shared/naming';
 import { syncRunning } from '@/shared/sync-lock';
 import { readTasks } from '@/work/build';
 import { existsSync, readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { basename, resolve } from 'node:path';
 import { brainRefreshAgent, homeLensAgent, scoutAgent } from '../../mods/heartbeat/agents';
-import { ENGINE_TOOLS } from '../../mods/heartbeat/beat';
+import { ENGINE_TOOLS, searchesWeb } from '../../mods/heartbeat/beat';
 import { DEFAULT_EVERY_MINUTES, healthOf, parsePromptedAt } from '../../mods/heartbeat/contract';
 import { privateNames } from '../../mods/shared/private-names';
 import { cardNotices } from './card-notices';
@@ -204,6 +205,8 @@ interface BuildContext {
   /** What the operator answered lately, and what the agent may do without them, for the jobs that post cards. */
   readonly answers: readonly string[];
   readonly rules: string;
+  /** What a job's web search may not carry. */
+  readonly privateNames: readonly string[];
   /** The scout's run, its lens picked and its brief built; null when no scout could start. */
   readonly scout: ScoutShape | null;
 }
@@ -226,6 +229,10 @@ const workingFolders = (seen: readonly string[]): string[] => [
     ...seen
   ])
 ];
+
+// A job may name the agent itself, and what the operator made public.
+const namesKeptIn = (seen: readonly string[]): string[] =>
+  privateNames(workingFolders(seen), [basename(FOLDERS.HOME), ...Object.values(readPublic()?.facts ?? {}).flat()].join('\n'));
 
 // A heartbeat agent as a run carries it: its type, and its whole definition for the runner to register.
 const builtInAgent = (plugin: string, def: AgentDef): Run['agent'] => ({ type: `${plugin}:${def.name}`, register: def });
@@ -251,6 +258,7 @@ const agreementRun = (agreement: Agreement, state: ResponsibilityState, build: B
       shell: SHELL.declared,
       commands: agent.commands,
       writes: agent.writeRoots,
+      ...(agent.tools.some((tool) => searchesWeb(build.plugin, tool)) ? { privateNames: build.privateNames } : {}),
       answersDialogs: true,
       proposesAs: agreement.name
     }
@@ -624,6 +632,7 @@ export const tick = async (seen: Seen | undefined, deps: TickDeps, now: Date = n
     tasksSection: mayStart ? tasksSection(now, writtenAt, tasks) : '',
     answers: mayStart ? answerLines(readProposalLedger(), now) : [],
     rules: mayStart ? delegationRules() : '',
+    privateNames: mayStart ? namesKeptIn(seen?.folders ?? []) : [],
     scout: scouts ? scoutRun(now, seen, plugin) : null
   };
   const fingerprint = seen ? tasksFingerprint(now, sessions, writtenAt, tasks) : null;

@@ -141,7 +141,7 @@ export interface Policy {
   shell: Shell;
   commands: string[];
   writes: string[];
-  /** Set for the web scout: its calls that leave the machine carry no email and none of these names. */
+  /** Names that never leave the machine: in any call of the web scout's, and in a job's web searches. */
   privateNames?: string[];
   answersDialogs: boolean;
   proposesAs?: string;

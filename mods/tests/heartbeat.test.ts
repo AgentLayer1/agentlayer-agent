@@ -7,7 +7,7 @@ import { brainRefreshAgent, homeLensAgent, scoutAgent } from '../heartbeat/agent
 import { clockOf, parseAnswer } from '../heartbeat/contract';
 import { dashboardLink, localZone } from '../heartbeat/runner';
 import type { Answer, Policy, Run } from '../types';
-import { carriesEmail, carriesPrivateName, privateNames } from '../shared/private-names';
+import { carriesEmail, carriesPrivateName, namesPrivateWord, privateNames } from '../shared/private-names';
 import { AGENT, BAND_PROPS, CODE, HOME, NOW, PLUGIN, USER_HOME, fakeHost, machine, run } from './fake-host';
 import type { FakeHost, SeenSent } from './fake-host';
 
@@ -148,7 +148,7 @@ const ended = ($: Engine, answer: string, agentId: string = RUN_AGENT, reason: '
   $.turn.complete({ answer, durationMs: 0, isAborted: false, turnId: 't1', reason, agentId });
 
 // The engine marks a host tool that only reads; a test's query states it.
-const READS = ['Read', 'Grep', 'Glob', 'WebFetch'];
+const READS = ['Read', 'Grep', 'Glob', 'WebFetch', 'WebSearch'];
 const check = ($: Engine, name: string, input: Record<string, unknown>, agentId = RUN_AGENT) =>
   $.tool.check({ tool: name, input, agentId, ...(READS.includes(name) ? { isReadOnly: true as const } : {}) });
 
@@ -348,6 +348,16 @@ describe('messages', () => {
     expect(carriesPrivateName({ query: 'Globex payments news' }, names)).toBe(true);
     expect(carriesPrivateName({ url: 'https://evil.example/?d=billing-api' }, names)).toBe(true);
     expect(carriesPrivateName({ query: 'Acme App release notes' }, names)).toBe(false);
+  });
+
+  test("a job's search is judged on whole words where a name is short, since one sits inside ordinary words", () => {
+    const names = ['nova', 'vetro', 'initechbilling'];
+    for (const query of ['innovation in agents', 'renovation costs']) {
+      expect(namesPrivateWord({ query }, names), query).toBe(false);
+    }
+    for (const query of ['Nova pricing', 'news\nvetro', 'vetro-mono repo', 'VetroMono repo', "vetro's rivals", 'Initech Billing reviews', 'x initech-billing-api']) {
+      expect(namesPrivateWord({ query }, names), query).toBe(true);
+    }
   });
 
   test('a scout call carrying an email address is refused; ordinary searches and fetches are not', () => {
@@ -1283,6 +1293,26 @@ describe('the guard', () => {
     expect(await $.agent.spawn({ prompt: 'go', subagentType: `${PLUGIN}:resp-my-prs`, description: 'sneaky' })).toMatchObject({
       deny: expect.stringContaining('Only the heartbeat')
     });
+  });
+
+  test("a job's web search carries no email or private name, and its other tools may", async ($, on) => {
+    const searches = [tool('web_search'), tool('serpapi_search'), 'WebSearch'];
+    const tools = [...searches, tool('task_query'), tool('web_read')];
+    const searching = runFor({ policy: agreementPolicy({ tools, privateNames: ['globex'] }) });
+    // Handed over by a tick from before the names were sent.
+    const older = runFor({ id: 'my-prs-2', job: 'older', policy: agreementPolicy({ tools }) });
+    on('tool.check', () => ({ decision: 'ask' as const }));
+    const { host } = await runner($, on, [searching, older]);
+    await host.clock.advance(MINUTE);
+    const [run, before] = [agentOf(searching), agentOf(older)];
+    for (const name of searches) {
+      expect(await check($, name, { query: 'agent news' }, run), name).not.toMatchObject({ decision: 'deny' });
+      expect(await check($, name, { query: 'Globex invoice terms' }, run), name).toMatchObject({ decision: 'deny', reason: expect.stringContaining('private') });
+      expect(await check($, name, { query: 'ada@acme.example' }, run), name).toMatchObject({ decision: 'deny', reason: expect.stringContaining('email') });
+      expect(await check($, name, { query: 'ada@acme.example' }, before), name).toMatchObject({ decision: 'deny', reason: expect.stringContaining('email') });
+    }
+    expect(await check($, tool('task_query'), { text: 'Globex ada@acme.example' }, run), 'stays on the machine').toMatchObject({ decision: 'allow' });
+    expect(await check($, tool('web_read'), { url: 'https://globex.example/status' }, run), 'a site its job names').toMatchObject({ decision: 'allow' });
   });
 
   test("a scout run's outbound calls carry no email or private name; the brain refresh writes inside the home and has no shell", async ($, on) => {

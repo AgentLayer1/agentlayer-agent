@@ -20,6 +20,18 @@ export const carriesPrivateName = (input: unknown, names: readonly string[]): bo
   return names.some((name) => text.includes(name));
 };
 
+const SHORT = 6;
+
+/**
+ * The same for a job's web search, which is about anything at all: a name shorter than `SHORT` counts only as a word of
+ * its own, since a folder called "nova" would otherwise refuse every search about innovation.
+ */
+export const namesPrivateWord = (input: unknown, names: readonly string[]): boolean => {
+  const text = (JSON.stringify(input) ?? '').replace(/\\[a-z"\\]/g, ' ');
+  const words = text.replace(/([a-z\d])([A-Z])/g, '$1 $2').toLowerCase().split(/[^a-z0-9]+/);
+  return names.some((name) => (name.length < SHORT ? words.includes(name) : squeezed(text).includes(name)));
+};
+
 const EMAIL = /[^\s@"]+@[^\s@"]+\.[a-z]{2,}/i;
 
 /**
