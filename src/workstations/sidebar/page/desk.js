@@ -4,7 +4,7 @@ const deskBar = (ui, model) => {
   const search = h('button', { class: 'tool', 'aria-label': 'Search', onclick: ui.search }, icon('search'));
   if (model.isEveryone) {
     return [h('div', { class: 'identity' }, h('button', { onclick: () => ui.jump('inbox') },
-      h('span', { class: 'emoji' }, '📥'), h('strong', null, 'Everyone’s inbox'))), search];
+      icon('agents', 'every'), h('strong', null, 'All agents'))), search];
   }
   const [emoji, name, beat] = identityView(model);
   return [
@@ -133,16 +133,18 @@ const taskWidget = (ui, model, state) => {
   const today = new Date();
   const { overdue, week } = model.due;
   const dates = [overdue && overdue + ' overdue', week && week + ' due soon'].filter(Boolean);
-  const threads = model.lists.threads.length;
-  const group = state.work || (threads ? 'threads' : 'priorities');
+  const threads = model.lists.threads?.length;
+  // Every agent's page has one list, so nothing to choose between: the rest of an agent's work is on its own page.
+  const group = model.isEveryone ? 'priorities' : state.work || (threads ? 'threads' : 'priorities');
   const selected = model.lists[group];
-  const filters = { ...(threads ? { threads: 'Underway' } : {}), priorities: 'Tasks', projects: 'Projects', goals: 'Goals' };
+  const filters = model.isEveryone ? null : { ...(threads ? { threads: 'Underway' } : {}), priorities: 'Tasks', projects: 'Projects', goals: 'Goals' };
+  const name = model.isEveryone ? 'Across agents' : 'Across projects';
   const title = h('span', { class: 'widget-title' },
     h('span', { class: 'day-tile' }, h('small', null, DAYS[today.getDay()]), today.getDate()),
-    h('span', null, h('b', null, 'Across projects'),
+    h('span', null, h('b', null, name),
       h('small', null, dates.join(' · ') || 'Nothing due soon')));
   return deskSection(ui, model, 'work', title, selected, {
-    group, filters, label: 'Across projects', limit: group === 'priorities' || group === 'threads' ? 3 : 5,
+    group, filters, label: name, limit: group === 'priorities' || group === 'threads' ? 3 : 5,
     intro: group === 'goals' && model.goals.theme ? h('p', { class: 'theme-line' }, model.goals.theme.text) : '',
     note: group === 'priorities' ? 'No priority tasks.' : 'Nothing here yet.'
   });
@@ -190,7 +192,7 @@ const notificationStack = (ui, model, group, items, byType = false) => {
 const inboxViews = { stacks: ['Latest', 'list'], types: ['By type', 'layers'] };
 
 const centerSections = (ui, model, state) => [
-  model.isEveryone ? '' : taskWidget(ui, model, state),
+  taskWidget(ui, model, state),
   h('section', { id: 'inbox' },
     h('div', { class: 'title' },
       h('h1', null, icon('tray'), 'Inbox', h('span', { class: 'total' }, model.lists.all.length)),

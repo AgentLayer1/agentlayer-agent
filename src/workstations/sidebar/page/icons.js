@@ -31,5 +31,7 @@ const ICONS = {
   branch: '<svg viewBox="0 0 16 16"><circle cx="4.5" cy="3.8" r="1.6"/><circle cx="4.5" cy="12.2" r="1.6"/><circle cx="11.5" cy="5.3" r="1.6"/><path d="M4.5 5.4v5.2M11.5 6.9c0 2.4-3.2 2.2-5.6 4"/></svg>',
   task: '<svg viewBox="0 0 16 16"><rect x="3" y="3" width="10" height="10" rx="3"/></svg>',
   active: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="5"/><path d="M8 3a5 5 0 0 1 0 10z" fill="currentColor"/></svg>',
+  // Every agent together, as the Mac app's All tab draws it (SF Symbols' circle.hexagongrid.fill).
+  agents: '<svg viewBox="0 0 16 16"><g fill="currentColor" stroke="none"><circle cx="8" cy="8" r="1.75"/><circle cx="8" cy="3.2" r="1.75"/><circle cx="12.16" cy="5.6" r="1.75"/><circle cx="12.16" cy="10.4" r="1.75"/><circle cx="8" cy="12.8" r="1.75"/><circle cx="3.84" cy="10.4" r="1.75"/><circle cx="3.84" cy="5.6" r="1.75"/></g></svg>',
   settings: '<svg viewBox="0 0 16 16"><path d="M2 4.5h2M7 4.5h7M2 11.5h7M12 11.5h2"/><circle cx="5.5" cy="4.5" r="1.65"/><circle cx="10.5" cy="11.5" r="1.65"/></svg>'
 };

@@ -177,14 +177,14 @@ describe('every agent’s inbox in one page', () => {
   };
   const open = (page: ReturnType<typeof inApp>, label: string) => page.document.querySelector<HTMLElement>(`[aria-label="${label}"]`)?.click();
 
-  test('puts the same kinds together, newest first, each under its agent’s name, and only the inbox', () => {
+  test('puts the same kinds together, newest first, each under its agent’s name', () => {
     const page = inApp({ status: 'applied', line: '' });
     expect(page.showAll(agents())).toBe(4);
     open(page, 'Show 3 Proposals');
     const rows = [...page.document.querySelectorAll('#bundle-proposals .notice-text')].map((row) => [row.querySelector('.notice-meta span')?.textContent, row.querySelector('b')?.textContent]);
     expect(rows).toEqual([['🦉 Nova · Proposal', 'p-1'], ['🦊 Ada · Proposal', 'p-1'], ['🦉 Nova · Proposal', 'p-2']]);
     expect(page.document.querySelector('#inbox .bundle')?.id).toBe('bundle-questions');
-    expect([page.document.querySelector('#work'), page.document.querySelector('#recent')]).toEqual([null, null]);
+    expect(page.document.querySelector('#recent')).toBeNull();
   });
 
   test('a failed job keeps its own card with it, as on its agent’s page', () => {
@@ -226,6 +226,26 @@ describe('every agent’s inbox in one page', () => {
     await Bun.sleep(5);
     expect(page.document.querySelector<HTMLTextAreaElement>('#toast textarea')?.value).toBe('Dear Ada');
     expect(opened).toEqual(['https://example.com/a']);
+  });
+
+  test('lists every agent’s pressing tasks under its name, and opens each in its own home', async () => {
+    const page = inApp({ status: 'applied', line: '' });
+    const due = (days: number) => new Date(Date.now() + days * 86_400_000).toLocaleDateString('en-CA');
+    const task = (home: string, id: string, title: string, days: number) =>
+      ({ id, title, project: 'web', status: 'open', priority: 'P1', due: due(days), path: `${home}/projects/web/tasks/${id}.md` });
+    const [ada, nova] = agents();
+    page.showAll([
+      { ...ada, entry: { ...ada?.entry, tasks: [task('/Users/ada/Agents/Ada', 'aa-001', 'Ship it', 3), task('/Users/ada/Agents/Ada', 'aa-002', 'Later', 5)] } },
+      { ...nova, entry: { ...nova?.entry, tasks: [task('/Users/ada/Agents/Nova', 'aa-001', 'Pay it', -1)] } }
+    ]);
+    const work = page.document.querySelector('#work');
+    expect(work?.querySelector('.widget-title')?.textContent).toContain('Across agents1 overdue · 2 due soon');
+    expect(work?.querySelector('.choices'), 'nothing to choose between').toBeNull();
+    const rows = [...(work?.querySelectorAll('.mail-row') ?? [])].map((row) => [row.querySelector('.subject b')?.textContent, row.querySelector('.subject small')?.textContent?.split(' · ')[0]]);
+    expect(rows, 'one project name in two homes is two projects').toEqual([['Pay it', '🦉 Nova'], ['Ship it', '🦊 Ada'], ['Later', '🦊 Ada']]);
+    work?.querySelector<HTMLElement>('.mail-row .actions button')?.click();
+    await Bun.sleep(0);
+    expect(page.lines).toEqual([{ line: 'open file:///Users/ada/Agents/Nova/projects/web/tasks/aa-001.md', home: 'H2' }]);
   });
 
   test('with no agent left to read, nothing stays on show', () => {
