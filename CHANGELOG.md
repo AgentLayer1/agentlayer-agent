@@ -106,6 +106,9 @@ you a question and take the answer in the inbox. Knowledge, projects and reports
 - The heartbeat's brain refresh has no shell any more and can't reach your code folders, nor write the home's
   `extensions/`. It no longer updates your checkouts; a sync still does.
 - A job whose session would begin by asking you something is told to ask it on the card instead.
+- `prep` does the small work first. It used to draft for the morning brief's picks; now it also takes the cards
+  waiting in the inbox, one at a time and four a day at most, and can look things up: your shared calendar,
+  Search Console where it's set up, and the web. A card that would have offered the work arrives with it done.
 - Setting up with a repository straight in your user folder, or beside the home, lets the agent write that
   repository alone, not the folder around it.
 - A heartbeat's `web_search` on Codex uses a SerpAPI key when there is no Perplexity one.

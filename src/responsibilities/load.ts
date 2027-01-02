@@ -185,7 +185,8 @@ export const merge = (name: string, files: readonly LayerFile[], shadowed: reado
   if (parseErrors.length > 0 || clashes.length > 0) {
     return { kind: 'invalid', name, errors: [...parseErrors, ...clashes], warnings, layers };
   }
-  const loaded = validate(name, fields, body, layers, warnings);
+  const shipsOn = files.some((file) => file.kind === LAYER.builtin && file.fields.status === RESPONSIBILITY_STATUS.active);
+  const loaded = validate(name, fields, body, layers, warnings, shipsOn);
   // Only while it is on: a run's own prompts are answered for it, and one that is off can still be paused or retired.
   const asked = (loaded.kind === 'valid' && isRunnable(loaded.agreement) ? askedEachTime(loaded.agreement.tools) : []).map(
     (tool) => `tools: ${tool} asks you each time, and nobody is there to answer a run; pause the job, or take the tool out of its tools`

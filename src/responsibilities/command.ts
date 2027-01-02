@@ -191,8 +191,9 @@ const actOn = (card: ResponsibilityCard, command: JobVerb, roots: Awaited<Return
         : `Run requested · ${card.title} · waiting for a runner: ${heartbeatWords().start}`
     };
   }
-  // A job paused before its first review date goes back to pilot: active needs a date to look at it again.
-  const target = command === 'resume' && !card.review && !card.until && !kindOf(card).builtIn ? RESPONSIBILITY_STATUS.pilot : STATUS_FOR_VERB[command];
+  // A job paused before its first review date goes back to pilot: active needs a date to look at it again, save one the
+  // plugin ships switched on.
+  const target = command === 'resume' && !card.review && !card.until && !card.shipsOn && !kindOf(card).builtIn ? RESPONSIBILITY_STATUS.pilot : STATUS_FOR_VERB[command];
   const result = setStatus(roots, card.name, target);
   return result.ok
     ? { status: ACTION_STATUS.applied, line: `${target === RESPONSIBILITY_STATUS.paused ? 'Paused' : `Now ${target}`} · ${card.title}` }

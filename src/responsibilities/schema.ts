@@ -99,6 +99,8 @@ export interface Agreement {
   readonly covers: readonly Cover[];
   /** The shipped job this home copy stands in for: it takes that job's covers, and surfaces stop offering that job. */
   readonly replaces?: string;
+  /** The plugin ships it switched on, so it has no trial and no review date. */
+  readonly shipsOn?: boolean;
   readonly settings: Fields;
   readonly instructions: string;
   readonly layers: readonly Layer[];
@@ -315,9 +317,17 @@ const wholeNumber = (fields: Fields, key: string): { value?: number; error?: str
 
 /**
  * The agreement a responsibility's merged fields describe, or every reason they don't. A responsibility only runs as
- * `pilot` or `active`, so those statuses add what a run needs: a schedule, a done-when, instructions, and (active) a review date.
+ * `pilot` or `active`, so those statuses add what a run needs: a schedule, a done-when, instructions, and (active) a review
+ * date, which one the plugin ships switched on (`shipsOn`) does without, since no home ever tried it out.
  */
-export const validate = (name: string, fields: Fields, body: string, layers: readonly Layer[], warnings: readonly string[] = []): Loaded => {
+export const validate = (
+  name: string,
+  fields: Fields,
+  body: string,
+  layers: readonly Layer[],
+  warnings: readonly string[] = [],
+  shipsOn = false
+): Loaded => {
   const statusText = text(fields, 'status') || RESPONSIBILITY_STATUS.proposed;
   const engageText = text(fields, 'engage') || ENGAGE.onChange;
   const contextText = text(fields, 'context') || RUN_CONTEXT.home;
@@ -359,7 +369,7 @@ export const validate = (name: string, fields: Fields, body: string, layers: rea
     runnable && !body ? 'instructions: the file needs a body saying how to do the job' : '',
     // The heartbeat's own jobs run as long as the heartbeat does, and a short job ends on its own; everything else gets
     // looked at again.
-    status === RESPONSIBILITY_STATUS.active && !review && !until && !kind.builtIn ? 'review: required while active (a date to look at it again)' : '',
+    status === RESPONSIBILITY_STATUS.active && !review && !until && !kind.builtIn && !shipsOn ? 'review: required while active (a date to look at it again)' : '',
     handlerText && !handler ? `handler: one of ${HANDLERS.join(', ')}` : '',
     schedule === ON_HEARTBEAT && !kind.builtIn ? `schedule: "${ON_HEARTBEAT}" is for the heartbeat's own jobs` : '',
     // A card job posts one proposal on its clock and never runs an agent: it needs the card's title and the prompt Start opens.
@@ -422,6 +432,7 @@ export const validate = (name: string, fields: Fields, body: string, layers: rea
       ...(handler ? { handler } : {}),
       covers: covers.filter(isCover),
       ...(replaces ? { replaces } : {}),
+      ...(shipsOn ? { shipsOn } : {}),
       settings,
       instructions: body,
       layers
