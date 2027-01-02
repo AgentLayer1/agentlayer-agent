@@ -48,7 +48,8 @@ describe('coveredOnDuty', () => {
     expect(copy?.group, 'the copy loads and is on').toBe('pilot');
     expect(copy?.covers, 'it declares nothing of its own').toEqual([]);
     expect(copy?.settings, 'replaces is the agreement’s, never a setting handed to the run').not.toHaveProperty('replaces');
-    expect([...coveredOnDuty(cards)].toSorted()).toEqual(['briefing-evening', 'briefing-morning']);
+    expect([...coveredOnDuty(cards, false)].toSorted()).toEqual(['briefing-evening', 'briefing-morning']);
+    expect([...coveredOnDuty(cards, true)], 'a heartbeat that is off writes none of it').toEqual([]);
   });
 
   test('leaves to sync the work that needs a model where only checks run, and says so on its card', () => {
@@ -62,9 +63,9 @@ describe('coveredOnDuty', () => {
     expect(cardFor('morning-brief')?.nextDueAt).toBeUndefined();
     expect(cardFor('weekly-goals')?.needsAi).toBeUndefined();
     expect(cardFor('weekly-goals')?.nextDueAt).toBeDefined();
-    expect([...coveredOnDuty(cards)]).not.toContain('briefing-morning');
-    expect([...coveredOnDuty(cards)]).toContain('goals-week');
-    expect([...coveredOnDuty(gatherCards(roots, new Date(), EMPTY_BOOK, false))]).toContain('briefing-morning');
+    expect([...coveredOnDuty(cards, false)]).not.toContain('briefing-morning');
+    expect([...coveredOnDuty(cards, false)]).toContain('goals-week');
+    expect([...coveredOnDuty(gatherCards(roots, new Date(), EMPTY_BOOK, false), false)]).toContain('briefing-morning');
 
     for (const state of ['error', 'waiting'] as const) {
       const book = { ...EMPTY_BOOK, jobs: { 'morning-brief': { ...EMPTY_STATE, state, lastLine: 'it broke', waitingOn: 'Acme’s reply' } } };
@@ -72,7 +73,7 @@ describe('coveredOnDuty', () => {
       const line = briefWith(false)?.line ?? '';
       expect(line).toContain(state === 'error' ? 'it broke' : 'Acme’s reply');
       expect(briefWith(true), 'it still says why').toMatchObject({ group: state, line, needsAi: true });
-      expect([...coveredOnDuty(gatherCards(roots, new Date(), book, true))], 'and won’t be written here either').not.toContain('briefing-morning');
+      expect([...coveredOnDuty(gatherCards(roots, new Date(), book, true), false)], 'and won’t be written here either').not.toContain('briefing-morning');
     }
   });
 });

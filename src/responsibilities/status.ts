@@ -1,4 +1,4 @@
-import { isChecksOnly } from '@/heartbeat/view';
+import { isChecksOnly, readView } from '@/heartbeat/view';
 import { jobOf, readBook, type JobBook } from '@/responsibilities/ledger';
 import { KINDS, kindOf } from '@/responsibilities/kinds';
 import { loadAll, type Roots } from '@/responsibilities/load';
@@ -7,6 +7,7 @@ import { nextDue } from '@/responsibilities/schedule';
 import { cardOf, sortCards, type ResponsibilityCard } from '@/responsibilities/view';
 import { todayDate } from '@/shared/date';
 import { env } from '@/shared/env';
+import { HEALTH, healthOf } from '../../mods/heartbeat/contract';
 import { GROUP, STANDING_OF } from '../../mods/shared/lanes';
 
 const isOnDuty = (card: ResponsibilityCard): boolean => STANDING_OF[card.group] !== 'off' && card.group !== GROUP.invalid;
@@ -14,9 +15,15 @@ const isOnDuty = (card: ResponsibilityCard): boolean => STANDING_OF[card.group] 
 /**
  * What the heartbeat has taken over from sync: each check a job on duty (or stuck on the operator) covers, itself or
  * through the shipped job it replaces. Sync leaves these to the heartbeat rather than asking a second time, but not work
- * that needs a model where only checks run, which nobody would do.
+ * that needs a model where only checks run, nor anything while the heartbeat is off, which nobody would do.
  */
-export const coveredOnDuty = (cards: readonly ResponsibilityCard[]): ReadonlySet<string> => {
+export const coveredOnDuty = (
+  cards: readonly ResponsibilityCard[],
+  isOff: boolean = healthOf(readView(), new Date()) === HEALTH.off
+): ReadonlySet<string> => {
+  if (isOff) {
+    return new Set();
+  }
   const byName = new Map(cards.map((card) => [card.name, card]));
   return new Set(
     cards

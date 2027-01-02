@@ -141,6 +141,8 @@ you a question and take the answer in the inbox. Knowledge, projects and reports
 - History import left out worktrees kept away from their repository. The next import brings them once.
 - A run's card could name a report that isn't there.
 - The Windows setup guide dropped the packs given with `-Packs`.
+- With the heartbeat switched off, a sync still left the morning brief, the evening wrap and the goals reminders to
+  it, so nobody wrote them. The sync takes them back while it is off.
 - On Codex, a command the home asks about or denies could slip past its rule when it was written another way, such
   as `git -C <repo> push`, or a push inside brackets or with a variable. The shell guard now refuses a denied
   command however it is written, and has the agent write an asked one so the rule sees it.
