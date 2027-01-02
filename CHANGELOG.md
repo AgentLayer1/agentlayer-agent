@@ -90,6 +90,9 @@ you a question and take the answer in the inbox. Knowledge, projects and reports
   sending an API request, importing a bundle) still ask you each time. A push or a release from the shell goes to
   the reviewer, told to refuse unless you asked for it. An upgrade moves the setting once; to answer everything
   yourself, set `approvals_reviewer = "user"` in the home's `.codex/config.toml`, and later upgrades keep it.
+- Codex opens full screen in a home, so you can click in the prompt, and a selection is copied as you let go. An
+  upgrade moves the setting once; to go back to your terminal's own scrolling, set `alternate_screen = "never"`
+  under `[tui]` in the home's `.codex/config.toml`, and later upgrades keep it.
 - On Codex on a Mac, a block on a wildcard name such as `*.pem` covers its usual names everywhere and every name
   at the top of a work folder. A key or `.env` file with an unusual name deeper in a repo can be read by a shell
   command there. Before, those blocks made Codex refuse to delete or rename almost any folder. A `secrets/`

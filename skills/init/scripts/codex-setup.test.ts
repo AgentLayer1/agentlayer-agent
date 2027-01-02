@@ -414,7 +414,8 @@ describe('codex-setup mcp registration', () => {
     expect(config.tui).toEqual({
       status_line: ['model-with-reasoning', 'current-dir', 'git-branch', 'approval-mode', 'context-used'],
       status_line_use_colors: true,
-      alternate_screen: 'never'
+      alternate_screen: 'auto',
+      copy_on_select: 'always'
     });
     expect(config.features).toEqual({ omit_skill_descriptions: false, network_proxy: true });
     expect(config.skills).toEqual({ max_context_tokens: 10_000 });
@@ -787,6 +788,19 @@ describe('codex-setup mcp registration', () => {
     expect(kept.mcp.changed).toBe(false);
   });
 
+  test("moves the screen mode an older release wrote to full screen, once, and keeps the operator's choice after that", () => {
+    const home = scratch();
+    const path = seed(home, 'config.toml', '[tui]\ntheme = "dark"\nalternate_screen = "never"\n');
+    const screen = (): unknown => (Bun.TOML.parse(readFileSync(path, 'utf-8')) as Record<string, unknown>).tui;
+    const moved = run('--home', home, '--plugin-root', PLUGIN, '--write').json;
+    expect(screen()).toMatchObject({ theme: 'dark', alternate_screen: 'auto', copy_on_select: 'always' });
+    expect(moved.notes).toEqual([expect.stringContaining('alternate_screen = "never" under [tui]')]);
+    writeFileSync(path, readFileSync(path, 'utf-8').replace('"auto"', '"never"').replace('"always"', '"never"'));
+    const kept = run('--home', home, '--plugin-root', PLUGIN, '--write').json;
+    expect(screen()).toMatchObject({ alternate_screen: 'never', copy_on_select: 'never' });
+    expect(kept.mcp.changed).toBe(false);
+  });
+
   test(`keeps the operator's other settings and servers, replaces an older ${PLUGIN_NAME} registration`, () => {
     const home = scratch();
     seed(
@@ -811,7 +825,7 @@ describe('codex-setup mcp registration', () => {
     const written = readFileSync(json.mcp.path, 'utf-8');
     expect(written).toContain('model = "gpt-6"\n\n[mcp_servers.other]\ncommand = "other"\n\n[tui]\n');
     expect(written).toContain(
-      `status_line_use_colors = true\nalternate_screen = "never"\n\n[features]\nomit_skill_descriptions = false\nnetwork_proxy = true\n\n[skills]\nmax_context_tokens = 10000\n\n[analytics]\nenabled = false\n\n[feedback]\nenabled = false\n\n[mcp_servers.${PLUGIN_NAME}]\n`
+      `status_line_use_colors = true\nalternate_screen = "auto"\ncopy_on_select = "always"\n\n[features]\nomit_skill_descriptions = false\nnetwork_proxy = true\n\n[skills]\nmax_context_tokens = 10000\n\n[analytics]\nenabled = false\n\n[feedback]\nenabled = false\n\n[mcp_servers.${PLUGIN_NAME}]\n`
     );
     expect(written.startsWith(`default_permissions = "${PLUGIN_NAME}"\n`)).toBe(true);
     expect(written).not.toContain(`/old/${PLUGIN_NAME}`);
@@ -849,7 +863,7 @@ describe('codex-setup mcp registration', () => {
     const { json } = run('--home', home, '--plugin-root', PLUGIN, '--write');
     const written = readFileSync(json.mcp.path, 'utf-8');
     expect(written).toContain(
-      '[tui]\nstatus_line_use_colors = true\nalternate_screen = "never"\ntheme = "dark"\nstatus_line = ["model"]\n\n[tui.keymap.chat]\n'
+      '[tui]\nstatus_line_use_colors = true\nalternate_screen = "auto"\ncopy_on_select = "always"\ntheme = "dark"\nstatus_line = ["model"]\n\n[tui.keymap.chat]\n'
     );
     expect(written.match(/\[tui\]/g)).toHaveLength(1);
     expect(json.notes).toEqual([]);

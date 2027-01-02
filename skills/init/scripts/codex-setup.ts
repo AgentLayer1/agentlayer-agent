@@ -238,7 +238,13 @@ const dropsOldReviewer =
   parseToml(savedConfig, configPath).approvals_reviewer === 'user' &&
   existsSync(rulesPath) &&
   !readTextIfExists(rulesPath).includes(REVIEWED);
-const existingConfig = dropsOldReviewer ? savedConfig.replace(/^approvals_reviewer\s*=.*\r?\n/m, '') : savedConfig;
+/** An older release's own: this script has written both screen keys together since it chose full screen. */
+const dropsOldScreen = ((tui: unknown): boolean =>
+  isRecord(tui) && tui.alternate_screen === 'never' && !('copy_on_select' in tui))(parseToml(savedConfig, configPath).tui);
+const existingConfig = [
+  ...(dropsOldReviewer ? [/^approvals_reviewer\s*=.*\r?\n/m] : []),
+  ...(dropsOldScreen ? [/^alternate_screen\s*=.*\r?\n/m] : [])
+].reduce((text, line) => text.replace(line, ''), savedConfig);
 const existingTables = parseToml(existingConfig, configPath);
 const usesHomeProfile = (existingTables.default_permissions ?? pluginName) === pluginName;
 
@@ -271,8 +277,10 @@ const OWNED_TABLE_KEYS: Record<string, OwnedTableKeys> = {
     keys: {
       status_line: ['model-with-reasoning', 'current-dir', 'git-branch', 'approval-mode', 'context-used'],
       status_line_use_colors: true,
-      // Codex's full-screen mode hides the terminal's scrollback, so earlier output can't be selected.
-      alternate_screen: 'never'
+      // Only its full-screen mode takes a click in the prompt and copies a selection; `auto` leaves it off over SSH,
+      // where the terminal's own selection is what works. Some terminals get no copy on select unless it's asked for.
+      alternate_screen: 'auto',
+      copy_on_select: 'always'
     }
   },
   features: {
@@ -634,6 +642,11 @@ const notes = [
   ...(dropsOldReviewer
     ? [
         `Codex's own reviewer now answers its prompts here, as auto mode does in Claude Code, and the plugin still asks you before its own sensitive tools; to answer every prompt yourself, set approvals_reviewer = "user" in ${configPath}`
+      ]
+    : []),
+  ...(dropsOldScreen
+    ? [
+        `Codex now opens full screen here, where you can click in the prompt and a selection is copied as you let go; to go back to your terminal's own scrolling, set alternate_screen = "never" under [tui] in ${configPath}`
       ]
     : []),
   ...(written.holding.length > 0
