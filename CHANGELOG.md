@@ -52,6 +52,120 @@ and prompts per optional one. The new template files are the source of truth for
 
 <!-- Add new releases below this line, newest first. -->
 
+## [1.8.2] - 2027-01-02
+
+An agent can run in Codex alone, its heartbeat included, with no Claude Code on the computer. A card can ask
+you a question and take the answer in the inbox. Knowledge, projects and reports always sit in the home.
+
+### Added
+- The heartbeat runs on Codex too, every job of it, on your ChatGPT plan: `heartbeat run --engine=codex` in a
+  terminal, or **Codex** under **Run with** in a new enough Oppi for Mac. Each job is a turn of its own, held to
+  the same rules as on Claude Code. Web news and the web scout need a search key there, and a job that uses
+  another MCP server's tools doesn't run.
+- The setup guide needs only one of Claude Code and Codex, and asks which runs the agent (`--host`, or `-App`
+  on Windows). On Codex, `setup_answers` shows your first answers and saves them on one yes. The Codex steps on
+  Windows haven't been run on a Windows computer yet.
+- `hosts use <claude|codex>` chooses which one opens the sessions you start from the inbox. Unset, it stays
+  Claude Code.
+- A card can ask a question, with two or three answers and the one its job would pick. Press one, or answer in
+  your own words: the answer is noted on the card's task, and can close the task, ask again on a later day, or
+  open a session. Every job that posts cards reads the last three days' answers. `messages answer` does it from
+  a terminal.
+- `loose-ends`, a check that ships off: a closed Claude Code session that ended on a question three hours ago
+  or more gets a card, and your answer opens that session again. One that may still be open gets none.
+- `delegation`, a check that ships on: when you take one job's advice five times running, it offers a rule that
+  would stop the job asking. The rule is written only after you've seen it and said yes.
+- `extensions/delegation.md` says what the heartbeat's jobs may do without you, what they ask first, and what
+  is only yours. Until you write one, the plugin's own rules stand in. No job can write it.
+- The sidebar's inbox has a second view, which stacks cards by the kind of job that made them, and a stack can
+  start as one queue in one session. A card that holds a draft shows its text, with Copy.
+- The sidebar's work card opens on what is underway: each active thread and its next step.
+- The evening wrap names what the jobs did without being asked.
+- With a new enough Oppi for Mac, one tab gathers every agent's inbox.
+- `task archive` files every finished task away.
+
+### Changed
+- On Codex, its own reviewer answers its prompts, as auto mode does in Claude Code, where every build, test and
+  install used to ask you. The agent's sensitive tools (changing the home's settings, opening a pull request,
+  sending an API request, importing a bundle) still ask you each time. A push or a release from the shell goes to
+  the reviewer, told to refuse unless you asked for it. An upgrade moves the setting once; to answer everything
+  yourself, set `approvals_reviewer = "user"` in the home's `.codex/config.toml`, and later upgrades keep it.
+- On Codex on a Mac, a block on a wildcard name such as `*.pem` covers its usual names everywhere and every name
+  at the top of a work folder. A key or `.env` file with an unusual name deeper in a repo can be read by a shell
+  command there. Before, those blocks made Codex refuse to delete or rename almost any folder. A `secrets/`
+  folder is still blocked whole.
+- On Codex, the agent's server refuses a tool the home denies, and setup names a deny on another MCP server's
+  tool that Codex can't hold.
+- A Codex install from the marketplace runs from a fixed copy of the plugin,
+  `~/.local/state/agentlayer/plugin/`, which only an upgrade changes. Codex updates the plugin by itself and
+  deletes the old folder, which cut homes off in the middle of a session. The banner says when Codex has fetched
+  a newer version.
+- Codex and Antigravity get the home's `.claude/rules/` at session start: the ones for every file in full, the
+  others by name.
+- Skills are named `$agentlayer:<name>` on Codex everywhere, the only form it starts.
+- The heartbeat's brain refresh has no shell any more and can't reach your code folders. It no longer updates
+  your checkouts; a sync still does.
+- A card whose session would begin by asking you something is sent back to its job, to ask on the card instead.
+- Setting up with a repository straight in your user folder, or beside the home, lets the agent write that
+  repository alone, not the folder around it.
+- A heartbeat's `web_search` on Codex uses a SerpAPI key when there is no Perplexity one.
+- The manual is 28,924 bytes, down from 28,956.
+
+### Fixed
+- Finances: a bank's own CSV export could read a card's charges as income, and `5.00DR` as money in. A proven
+  statement now replaces every export it covers, and no line outside its dates, so no month counts twice or goes
+  missing. A date with a longer year than its format is refused.
+- Two captures with one title in the same minute, or a file dropped again under an old name, no longer replace
+  the first. Pruning old notes takes only dated Markdown files.
+- The shell guard and the home's denied commands missed what followed a quoted `<<EOF` or a `1<<20`, and a
+  wrapper such as `sudo` behind another command.
+- `database_query` could leave its read-only transaction with a `COMMIT;` in front. Dropping a fork no longer
+  removes a `DATABASE_URL` you set yourself.
+- `curl_run` could show a `-u` pair in base64, and `web_read` took a Tailscale address for a public one.
+- A check that later passed on the same commit still read as failing, and a failed job could hide behind a
+  passing one.
+- Long Slack threads lost their newest replies, and a search meant to leave out direct messages returned them.
+- "Yesterday" was wrong around a clock change, and the goals reminder read the computer's day, not the agent's.
+- `video_frames` failed on current ffmpeg.
+- A project's first task could take another project's prefix.
+- Running `init` again in a project's folder dropped the project's own `AGENTS.md` text.
+- A note typed to `/capture` or `/lesson` that began with `--title=` was lost.
+- History import left out worktrees kept away from their repository. The next import brings them once.
+- A run's card could name a report that isn't there.
+- The Windows setup guide dropped the packs given with `-Packs`.
+
+### Removed
+- `AGENT_KNOWLEDGE`, `AGENT_PROJECTS` and `AGENT_REPORTS`. The three folders always sit in the home, and
+  `AGENT_HOME` still says where the home is.
+- The note with settings to paste into your own Codex config. The home holds them all; for the agent's status
+  line, pick AgentLayer in `/statusline`.
+
+### Upgrade
+- `script: required` — run skills/upgrade/scripts/1.8.2.ts. It does something only in a home that keeps
+  `knowledge/`, `projects/` or `reports/` elsewhere: it copies them in, keeps both files where two differ, and
+  leaves the old folder for you to delete.
+- `template/AGENTS.md: mandatory` — the home's folders are named directly; Knowledge Structure adds
+  `extensions/delegation.md`; the lines on recent git activity are corrected.
+- `template/CLAUDE.md: mandatory` — the bridge imports the home's own `knowledge/` and `projects/`. Nothing
+  changes in a home that kept them there.
+- `template/knowledge/concepts/karpathy-wiki.md: optional` — the compile runs in your own session.
+- `template/knowledge/concepts/self-evolution-loop.md: optional` — an approved change is applied in the session,
+  and the next sync saves it.
+- `manual: optional` — only if you run a heartbeat: it keeps the version it started with. In Oppi for Mac,
+  press Restart under Settings → Heartbeat; in a tab, restart the session there and run `/heartbeat`.
+- `manual: optional` — only if you built Oppi for Mac from source: pull it and run its `Scripts/install.sh`
+  again. An older one still works, without Codex, the tab for every agent, or opening a session again on an
+  answer.
+- `manual: optional` — Codex only, installed from the marketplace: the first upgrade gives you one line to run
+  in your own terminal. Then start Codex again from the home and run the upgrade once more.
+- `manual: optional` — Codex only: when the upgrade says the hooks changed, run `/hooks` in your next Codex
+  session and trust them; until then Codex runs none of them. Then restart your open Codex sessions.
+- `manual: optional` — Codex only: keep any key or `.env` file with an unusual name in a `secrets/` folder,
+  which stays blocked whole.
+- `manual: optional` — only if a job of your own writes drafts for its cards, such as a copy of `prep`: have it
+  end each draft with the line `<!-- notes -->`, its own notes under that. Without the line, the card links the
+  draft and doesn't show its text.
+
 ## [1.8.1] - 2026-12-31
 
 Notifications that say more and get through when they matter, no brief that comes too late to use, and
