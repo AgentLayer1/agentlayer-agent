@@ -13,6 +13,8 @@ const acting = atom({ plugin: 'agentlayer', key: 'noticeActing' } as const, null
 
 const REFRESH_MS = 30 * 60_000;
 const TOAST_MS = 8000;
+// The upgrade's report ends by asking for a sync, which may not be due as a notice of its own.
+const AFTER_UPGRADE = 'agentlayer:sync';
 
 const LEVEL_COLORS = { hint: 'cyan', nudge: 'yellow', alert: 'red' } as const;
 const TONE_COLORS = { accent: 'cyan', warn: 'yellow' } as const;
@@ -107,9 +109,14 @@ async function snooze($: EngineInterface, notice: Notice): Promise<void> {
   await load($, ['notices', 'record', notice.id, '--outcome=snoozed']);
 }
 
-async function settle($: EngineInterface): Promise<void> {
-  await load($, ['notices']);
+// The box keeps its last suggestion until another replaces it, so the command that just ran would be offered again.
+async function settle($: EngineInterface, finishedId: string): Promise<void> {
+  const [lead] = await load($, ['notices']);
   await update($, acting, () => null);
+  const command = lead?.command ?? (finishedId === 'upgrade' ? AFTER_UPGRADE : undefined);
+  if (command !== undefined) {
+    void $.prompt.suggest({ text: `/${command}` });
+  }
 }
 
 // A press whose command never started (the queue dropped it) stops hiding the row once it is a refresh old.
@@ -145,8 +152,9 @@ export const registerNotices = (on: On): void => {
   // The command's skill started inside the running turn, so the next main turn to end is the command's own, however it ended.
   on('turn.complete', { reason: TURN_REASONS }, async ($, e, next) => {
     const result = await next(e);
-    if (e.agentId === undefined && (await read($, acting))?.isStarted) {
-      $.clock.after(0, () => void settle($));
+    const finished = await read($, acting);
+    if (e.agentId === undefined && finished?.isStarted) {
+      $.clock.after(0, () => void settle($, finished.id));
     }
     return result;
   });

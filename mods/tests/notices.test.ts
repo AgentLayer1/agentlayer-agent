@@ -192,6 +192,32 @@ describe('acting by hand', () => {
     expect(await buttons($)).toBe(2);
   });
 
+  test('a finished upgrade suggests the sync its report asks for, even with no sync due', async ($, on) => {
+    const host = fakeHost(on, machine({ notices: [UPGRADE] }));
+    await start($, host);
+    await $.skill.prompt({ skill: `${PLUGIN}:upgrade`, text: 'UPGRADE PROTOCOL' });
+    host.notices = [];
+    await endTurn($, host, 'upgrade');
+    expect(host.suggestions).toEqual([`/${PLUGIN}:upgrade`, `/${PLUGIN}:sync`]);
+  });
+
+  test('an upgrade that stopped early is suggested again', async ($, on) => {
+    const host = fakeHost(on, machine({ notices: [UPGRADE, SYNC] }));
+    await start($, host);
+    await $.skill.prompt({ skill: `${PLUGIN}:upgrade`, text: 'UPGRADE PROTOCOL' });
+    await endTurn($, host, 'upgrade', true);
+    expect(host.suggestions).toEqual([`/${PLUGIN}:upgrade`, `/${PLUGIN}:upgrade`]);
+  });
+
+  test('a finished sync with nothing left suggests nothing more', async ($, on) => {
+    const host = fakeHost(on, machine({ notices: [SYNC] }));
+    await start($, host);
+    await $.skill.prompt({ skill: `${PLUGIN}:sync`, text: 'SYNC PROTOCOL' });
+    host.notices = [];
+    await endTurn($, host, 'sync');
+    expect(host.suggestions).toEqual([`/${PLUGIN}:sync`]);
+  });
+
   test('a second press while the first is pending queues nothing', async ($, on) => {
     const host = fakeHost(on, machine({ notices: [SYNC] }));
     await start($, host);

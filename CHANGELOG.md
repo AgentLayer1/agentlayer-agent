@@ -153,6 +153,7 @@ you a question and take the answer in the inbox. Knowledge, projects and reports
   stopped. The plugin fetches its own public repo without a token now, and asks nothing.
 - An upgrade could leave an old line of the plugin's in a wiki article beside its correction. It now offers to
   replace the line when you never changed it.
+- After an upgrade, the prompt box still suggested the upgrade. It suggests the sync the report asks for.
 
 ### Removed
 - `AGENT_KNOWLEDGE`, `AGENT_PROJECTS` and `AGENT_REPORTS`. The three folders always sit in the home, and
