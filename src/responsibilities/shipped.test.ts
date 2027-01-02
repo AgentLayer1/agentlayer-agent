@@ -47,10 +47,10 @@ describe('shipped responsibilities', () => {
     expect(['2026-12-16T02:30:00+08:00', '2026-12-16T07:30:00+08:00'].map((now) => runsAt('evening-wrap', now))).toEqual([true, false]);
   });
 
-  test('the job that drafts can read the home and write drafts, and reach nothing else', () => {
+  test('the job that drafts can read, look things up and write drafts, and reach nothing else', () => {
     const prep = agreementOf('prep');
-    expect([prep.commands, prep.writes, prep.on]).toEqual([[], ['reports/drafts'], ['job:morning-brief:changed']]);
-    expect([...prep.tools].sort()).toEqual(['Glob', 'Grep', 'Read', 'Write', 'proposal_add', 'task_get', 'task_query']);
+    expect([prep.commands, prep.writes, prep.on]).toEqual([[], ['reports/drafts'], ['job:tasks:changed', 'job:morning-brief:changed']]);
+    expect([...prep.tools].sort()).toEqual(['Glob', 'Grep', 'Read', 'Write', 'calendar', 'gsc_query', 'proposal_add', 'task_get', 'task_query', 'web_search']);
   });
 
   test("each start on another job's end names a job that ships", () => {

@@ -38,6 +38,7 @@ export interface ResponsibilityCard {
   readonly handler?: string;
   readonly maxItemsPerRun?: number;
   readonly review?: string;
+  readonly shipsOn?: boolean;
   readonly until?: string;
   readonly waitingOn?: string;
   readonly waitingSince?: string;
@@ -147,6 +148,7 @@ export const cardOf = (loaded: Loaded, state: ResponsibilityState, day: string, 
     ...(agreement.handler ? { handler: agreement.handler } : {}),
     ...(agreement.maxItemsPerRun ? { maxItemsPerRun: agreement.maxItemsPerRun } : {}),
     ...(agreement.review ? { review: agreement.review } : {}),
+    ...(agreement.shipsOn ? { shipsOn: true } : {}),
     ...(agreement.until ? { until: agreement.until } : {}),
     ...(state.waitingOn ? { waitingOn: state.waitingOn } : {}),
     ...(state.waitingSince ? { waitingSince: state.waitingSince } : {}),

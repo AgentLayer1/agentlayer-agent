@@ -118,10 +118,12 @@ describe("a pilot's review card", () => {
 });
 
 describe('the shipped responsibilities', () => {
-  test('every one loads valid, and only the heartbeat’s own jobs, the free checks and the drafts after a morning brief ship switched on', () => {
+  test('every one loads valid, and only the heartbeat’s own jobs, the free checks and the job that does small work first ship switched on', () => {
     const shipped = loadAll({ home: resolve(FOLDERS.HOME, 'no-such-folder'), plugins: [], builtin: resolve(FOLDERS.ROOT, 'responsibilities') });
     expect(shipped.filter((item) => item.kind === 'invalid').map((item) => item.name)).toEqual([]);
     const on = shipped.flatMap((item) => (item.kind === 'valid' && item.agreement.status !== 'proposed' ? [item.agreement.name] : []));
     expect(on.sort()).toEqual(['delegation', 'prep', 'scout', 'sync-due', 'tasks', 'updates']);
+    const prep = shipped.find((item) => item.kind === 'valid' && item.agreement.name === 'prep');
+    expect(prep?.kind === 'valid' && [prep.agreement.status, prep.agreement.shipsOn, prep.agreement.review], 'on for good, with no trial').toEqual(['active', true, undefined]);
   });
 });
