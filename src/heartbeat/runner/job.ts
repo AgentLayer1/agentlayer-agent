@@ -1,6 +1,7 @@
 import { NO_HOST_SEARCH_FLAG } from '@/browser/web-search';
 import { FOLDERS, MCP_PREFIX, staticContextFiles } from '@/config';
 import { decideForHome } from '@/hooks/home-rules';
+import { chosenHost } from '@/hosts/chosen';
 import type {
   EngineContent,
   EngineEnd,
@@ -151,13 +152,15 @@ const offeredTo = (run: Run, listed: readonly unknown[]): { offered: Offered[] }
   return missing === undefined ? { offered: found.filter((tool) => typeof tool !== 'string') } : { missing };
 };
 
-const GLOSSARY = [
-  '# How to read what follows',
-  'It is written for another host. Here:',
-  `- \`${MCP_PREFIX}<name>\` is your tool \`<name>\`.`,
-  '- `AskUserQuestion`: nobody can answer, so decide within your task or name what you need in your last line.',
-  '- `WebSearch` is your `web_search`, when you have one.'
-].join('\n');
+const glossary = (): string =>
+  [
+    '# How to read what follows',
+    'It is written for another host. Here:',
+    `- \`${MCP_PREFIX}<name>\` is your tool \`<name>\`.`,
+    '- `AskUserQuestion`: nobody can answer, so decide within your task or name what you need in your last line.',
+    '- `WebSearch` is your `web_search`, when you have one.',
+    `- \`/<skill>\` or \`/${pluginName()}:<skill>\` is what the operator types to start a skill. Wherever you tell them to, a template's own line included, write \`${chosenHost(FOLDERS.HOME).skill('<skill>')}\`, as in \`${chosenHost(FOLDERS.HOME).skill('goals')} day\`.`
+  ].join('\n');
 
 /**
  * The home's manual and identity, as a session there would load them, less any file its settings block or ask about; none
@@ -172,7 +175,7 @@ const homeText = (): string =>
     .join('\n\n');
 
 const briefOf = ({ agent: { register }, prompt = '' }: Run): string =>
-  [GLOSSARY, ...(register?.omitClaudeMd ? [] : [homeText()]), register?.prompt ?? '', '# Your task', prompt]
+  [glossary(), ...(register?.omitClaudeMd ? [] : [homeText()]), register?.prompt ?? '', '# Your task', prompt]
     .filter(Boolean)
     .join('\n\n');
 

@@ -1,4 +1,4 @@
-import { FILES, FOLDERS, MCP_PREFIX } from '@/config';
+import { FILES, FOLDERS, hostChoiceOf, MCP_PREFIX } from '@/config';
 import { codexEngine } from '@/hosts/adapters/codex/engine';
 import type { FakeScript } from '../../../test/codex/fake';
 import { codexHost } from '@/hosts/adapters/codex/host';
@@ -318,6 +318,20 @@ describe('a job on another engine', () => {
     const { job } = await play(runOf([own('task_query')], { agent: { type: 'agentlayer:scout', register } }), []);
     expect(job?.brief).toContain('You scout.');
     expect(job?.brief).not.toContain('likes figs');
+  });
+
+  test('names a skill the way the host the operator opens sessions in starts one', async () => {
+    const briefWith = async (sessions: string): Promise<string | undefined> => {
+      mkdirSync(dirname(hostChoiceOf(FOLDERS.HOME)), { recursive: true });
+      writeFileSync(hostChoiceOf(FOLDERS.HOME), JSON.stringify({ sessions }));
+      try {
+        return (await play(runOf([own('task_query')]), [])).job?.brief;
+      } finally {
+        rmSync(hostChoiceOf(FOLDERS.HOME));
+      }
+    };
+    expect(await briefWith('codex')).toContain('`$agentlayer:goals day`');
+    expect(await briefWith('claude')).toContain('`/agentlayer:goals day`');
   });
 
   test('stops its helpers when it is told to stop before it began', async () => {
