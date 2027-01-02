@@ -202,7 +202,7 @@ export const startJob = (run: Run, { host, holds, now, server: command = OWN_SER
       return refuse(NOT_THIS_JOBS);
     }
     const { tool, hand } = found;
-    const ruling = await judge(run, { tool, input, isReadOnly: hand?.isReadOnly }, { plugin: pluginName(), look });
+    const ruling = await judge(run, { tool, input, isReadOnly: hand?.isReadOnly }, { plugin: pluginName(), home: FOLDERS.HOME, look });
     if (ruling !== 'engine' && ruling.decision === 'deny') {
       return refuse(ruling.reason);
     }

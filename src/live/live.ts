@@ -24,8 +24,10 @@ export interface LiveSession {
 
 // A working session that hasn't said so in this long has stopped without its end hook (a crash, a closed laptop lid).
 const WORKING_STALE_MS = 10 * 60_000;
-// Any file this old is a session long gone: it is removed when a list is read.
+// A session silent for a day is left out of the list. Its file stays longer than a question it was left on can be a card
+// (responsibilities/checks/loose-ends.ts), since an open tab says nothing while it rests.
 const GONE_MS = 24 * 60 * 60_000;
+const KEPT_MS = 4 * GONE_MS;
 
 export const isLiveState = (value: unknown): value is LiveState => Object.values(LIVE_STATE).some((state) => state === value);
 
@@ -82,9 +84,13 @@ export const endLive = (host: string, sessionId: string, dir: string = FOLDERS.L
   rmSync(fileOf(host, sessionId, dir), { force: true });
 };
 
+/** Whether a session may still be open in some tab: it never said it ended. One that crashed reads as open until its file goes. */
+export const mayBeOpen = (host: string, sessionId: string, dir: string = FOLDERS.LIVE_STATE): boolean =>
+  existsSync(fileOf(host, sessionId, dir));
+
 /**
- * The sessions open now, newest change first: a working one silent past ten minutes is left out as stopped, and any
- * file a day old is removed.
+ * The sessions open now, newest change first: a working one silent past ten minutes is left out as stopped, one silent
+ * for a day as gone, and a file four days old is removed.
  */
 export const readLive = (now: Date = new Date(), dir: string = FOLDERS.LIVE_STATE): LiveSession[] => {
   if (!existsSync(dir)) {
@@ -95,11 +101,10 @@ export const readLive = (now: Date = new Date(), dir: string = FOLDERS.LIVE_STAT
     const path = resolve(dir, name);
     const session = readOne(path);
     const age = session ? now.getTime() - Date.parse(session.beat) : Infinity;
-    if (age > GONE_MS) {
+    if (age > KEPT_MS) {
       rmSync(path, { force: true });
-      return [];
     }
-    return session && !(session.state === LIVE_STATE.working && age > WORKING_STALE_MS) ? [session] : [];
+    return session && age <= GONE_MS && !(session.state === LIVE_STATE.working && age > WORKING_STALE_MS) ? [session] : [];
   });
   return sessions.toSorted((first, second) => second.since.localeCompare(first.since));
 };

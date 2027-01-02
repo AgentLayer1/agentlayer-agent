@@ -11,7 +11,9 @@ let entry;
 let heartbeat = null;
 let model;
 // Each Run now the heartbeat took, by job, until a tick shows it.
+// Each job's Run now this page handed over, by home and job; '' is the home of an agent's own page.
 const requested = {};
+const requestsOf = (home = '') => (requested[home] ||= {});
 
 const header = document.getElementById('center-header');
 const updateHeader = () => header.classList.toggle('scrolled', desk.scrollTop > 6);
@@ -194,8 +196,9 @@ const ui = {
   act: (action) => {
     sidebarAct(action, () => {
       if (action.verb === 'run') {
-        requested[action.id] = Date.now();
-        render(false);
+        requestsOf(action.home)[action.id] = Date.now();
+        if (model.isEveryone) { renderEveryone(false); }
+        else { render(false); }
       }
     });
   },
@@ -248,9 +251,9 @@ document.addEventListener('keydown', (event) => {
   const { key, target } = event;
   // A number in an open question answers it; typed into the operator's own answer, it is only text.
   if (target.matches('.words') && key !== 'Escape') { return; }
-  const asked = (target.closest('.related') || target.closest('.mail-row[open]'))?.querySelectorAll('.answers') || [];
-  // With several questions in one row, the number is for the one being answered, and for none until one is.
-  const choice = /^[1-9]$/.test(key) && asked.length === 1 && asked[0].querySelector(`[data-answer="${key}"]`);
+  // The number is for the question of the card in focus: never for one that only stands in the same row.
+  const card = target.closest('.related, .inside') || target.closest('.mail-row[open]')?.querySelector('.inside');
+  const choice = /^[1-9]$/.test(key) && card?.querySelector(`:scope > .answers [data-answer="${key}"]`);
   if (choice && !event.metaKey && !event.ctrlKey && !event.altKey) {
     choice.click();
     event.preventDefault();
@@ -289,7 +292,7 @@ const render = (fromAddress) => {
   const { view } = readLocation();
   remember();
   const previous = fromAddress ? null : model;
-  model = ideaModel(entry, heartbeat, requested);
+  model = ideaModel(entry, heartbeat, requestsOf());
   // The agent's name alone, so a workstation's tabs stay narrow enough to show every agent.
   document.title = entry.name;
   const target = fromAddress && VIEWS.find((candidate) => candidate.route === view);
@@ -305,6 +308,13 @@ const render = (fromAddress) => {
   draw(previous);
 };
 
+const renderEveryone = (first) => {
+  remember();
+  const previous = first ? null : model;
+  model = everyoneModel(everyone, requestsOf);
+  draw(previous);
+};
+
 window.addEventListener('hashchange', () => render(true));
 watchFeed(desk, {
   onEntry: (next, first) => {
@@ -314,11 +324,7 @@ watchFeed(desk, {
   },
   onEveryone: (agents, first) => {
     everyone = agents;
-    if (!agents.length) { return; }
-    remember();
-    const previous = first ? null : model;
-    model = everyoneModel(agents);
-    draw(previous);
+    renderEveryone(first);
   },
   onHeartbeat: (view) => {
     const changed = JSON.stringify(view) !== JSON.stringify(heartbeat);
@@ -328,5 +334,5 @@ watchFeed(desk, {
       pulse();
     }
   },
-  waiting: (data, view) => ideaModel(data, view, requested).lists.all.length
+  waiting: (data, view) => ideaModel(data, view).lists.all.length
 });

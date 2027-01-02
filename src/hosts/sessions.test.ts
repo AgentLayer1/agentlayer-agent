@@ -32,11 +32,17 @@ test("a home's own sessions are those started in it, and a closed one still ends
   write(join(store, '-work-acme', 'cccc3333.jsonl'), jsonl(asks('/work.acme')));
   write(join(store, '-work-acme-labs', 'bbbb2222.jsonl'), jsonl(asks('/work/acme-labs')));
   write(join(store, '-work-acme-src', 'dddd4444.jsonl'), jsonl(asks('/work/acme/src')));
+  const moved = jsonl(asks('/work-acme')) + jsonl(asks(PROJECT));
+  write(join(store, '-work-acme', 'eeee5555.jsonl'), moved);
   const own = claudeSessionsOf(PROJECT, { since: SINCE }, store);
   expect(own.map(({ id }) => id)).toEqual(['aaaa1111']);
   const [byId] = claudeSessionsOf(PROJECT, { id: 'aaaa1111' }, store);
   expect([own[0] && questionLeft(own[0]), byId && questionLeft(byId)]).toEqual(Array(2).fill({ question: 'Push it?', context: 'Done.', turn: 1, hasChoices: false }));
   expect(claudeSessionsOf(PROJECT, { id: 'bbbb2222' }, store)).toEqual([]);
+  const answered = { type: 'user', cwd: PROJECT, timestamp: '2026-06-10T09:03:00Z', message: { role: 'user', content: '<decision>no</decision>' } };
+  write(join(store, '-work-acme', 'aaaa1111.jsonl'), jsonl([...asks(PROJECT), answered]));
+  const [later] = claudeSessionsOf(PROJECT, { id: 'aaaa1111' }, store);
+  expect(later && questionLeft(later), 'an answer in tags is an answer').toBeNull();
 });
 
 beforeAll(() => {

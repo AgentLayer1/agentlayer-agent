@@ -15,13 +15,15 @@ const PREFIX = 'delegation:';
 const WHAT: Readonly<Record<string, string>> = {
   [DOES.note]: 'noting it',
   [DOES.close]: 'closing the task',
-  [DOES.again]: 'asking again later',
-  [DOES.session]: 'opening a session'
+  [DOES.again]: 'asking again later'
 };
 
 type Answered = ReturnType<typeof answeredCards>[number];
 
 const habitOf = ({ responsibility, question: { options, pick = 0 } }: Answered): string => `${responsibility}:${options[pick - 1]?.does ?? ''}`;
+
+// No rule lets a job open a session, so advice to open one is never a habit to grant.
+const opensSession = ({ question: { options, pick = 0 } }: Answered): boolean => options[pick - 1]?.does === DOES.session;
 
 const cardFor = (habit: string, cards: readonly Answered[]): ProposalInput => {
   const [job = '', does = ''] = habit.split(':');
@@ -57,7 +59,7 @@ const cardFor = (habit: string, cards: readonly Answered[]): ProposalInput => {
  * took the advice. One already asked about waits for five new ones. A question a session left is not a job's to decide.
  */
 export const habits = (ledger: ProposalLedger): ProposalInput[] => {
-  const answered = answeredCards(ledger).filter(({ responsibility, source }) => responsibility && !source.startsWith(PREFIX));
+  const answered = answeredCards(ledger).filter((card) => card.responsibility && !card.source.startsWith(PREFIX) && !opensSession(card));
   return [...new Set(answered.map(habitOf))].flatMap((habit) => {
     const decided = ledger.proposals.filter(({ source, state }) => source === `${PREFIX}${habit}` && ['answered', 'started', 'dismissed', 'expired'].includes(state));
     const asked = Math.max(0, ...decided.map(({ decidedAt }) => isoMs(decidedAt)));

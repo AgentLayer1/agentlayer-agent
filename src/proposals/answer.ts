@@ -9,13 +9,13 @@ import { findTaskById } from '@/tasks/scan';
 import { isClosed } from '@/work/views';
 import { proposalMessages } from './kind';
 import { ledgerProblem, updateProposals, type Proposal } from './ledger';
-import { DOES, type Asker, type Reply } from './question';
-import { answerAmong, decide, withCard } from './rules';
+import { DOES, type Asker, type GivenAnswer, type Reply } from './question';
+import { answerAmong, exchange, withCard } from './rules';
 
 const failed = (line: string): ActionResult => ({ status: ACTION_STATUS.failed, line });
 
 // The task gets the question with the answer, so whoever reads it later, a job included, knows what was said to what.
-const keepOnTask = ({ source, title }: Proposal, answer: string, closes: boolean): string => {
+const keepOnTask = ({ source, title }: Proposal, answer: GivenAnswer, closes: boolean): string => {
   const id = taskIdOf(source);
   const task = id ? findTaskById(id) : null;
   if (!task) {
@@ -25,7 +25,7 @@ const keepOnTask = ({ source, title }: Proposal, answer: string, closes: boolean
     return id ? ` ${id} is gone, so only the card has it.` : '';
   }
   withDashboardBatch(() => {
-    appendThread(id, 'me', `Answered from the inbox. ${title} → ${answer}`, 'quote');
+    appendThread(id, 'me', `Answered from the inbox: ${exchange(title, answer)}`, 'quote');
     if (closes && !isClosed(task.frontmatter.status)) {
       closeTask(id);
     }
@@ -33,13 +33,19 @@ const keepOnTask = ({ source, title }: Proposal, answer: string, closes: boolean
   return closes ? ` ${id} is closed.` : ` Noted on ${id}.`;
 };
 
-// Start on an answer: both are saved in one write, so a session that can't open leaves the card as it was.
-const startingOn = (answer: Proposal['answer'], before: Proposal): typeof proposalMessages => ({
-  ...proposalMessages,
-  decide: (ledger, id, choice, now) =>
-    decide({ ...ledger, proposals: ledger.proposals.map((card) => (card.id === id ? { ...card, answer } : card)) }, id, choice, now),
-  reopen: (ledger) => withCard(ledger, before)
-});
+// Starts the card's session, told the answer. The card holds the answer only once the session is open, so no job ever
+// reads one that came to nothing.
+const startOn = (id: string, answer: Proposal['answer'], context: AnswerContext): ActionResult => {
+  const told: typeof proposalMessages = { ...proposalMessages, prompt: (card) => proposalMessages.prompt({ ...card, answer }) };
+  const started = decideMessage(told, id, 'start', context) ?? failed(`Nothing waits with the id ${id}.`);
+  if (started.status === ACTION_STATUS.applied) {
+    updateProposals((ledger) => ({
+      next: { ...ledger, proposals: ledger.proposals.map((card) => (card.id === id ? { ...card, answer } : card)) },
+      result: undefined
+    }));
+  }
+  return started;
+};
 
 const tellAsker = (asker: Asker, { title }: Proposal, answer: string, context: AnswerContext): ActionResult => {
   const sent = deliver({ asker, question: title, answer }, context);
@@ -81,22 +87,22 @@ export const answerCard = (id: string, reply: Reply, context: AnswerContext): Ac
   }
   const { item, before, option } = result;
   if (option?.does === DOES.session) {
-    return decideMessage(startingOn(item.answer, before), id, 'start', context) ?? failed(`Nothing waits with the id ${id}.`);
+    return startOn(id, item.answer, context);
   }
   const putBack = (): void => updateProposals((ledger) => ({ next: withCard(ledger, before), result: undefined }));
-  const words = item.answer?.words ?? '';
+  const { answer } = item;
   const asker = item.question?.asker;
   try {
     if (asker && (!option || option.does === DOES.reply)) {
-      const told = tellAsker(asker, item, words, context);
+      const told = tellAsker(asker, item, answer.words, context);
       if (told.status === ACTION_STATUS.requested) {
         putBack();
       }
       return told;
     }
-    const kept = keepOnTask(item, words, option?.does === DOES.close);
+    const kept = keepOnTask(item, answer, option?.does === DOES.close);
     const again = option?.does === DOES.again ? ' It asks again on its day.' : '';
-    return { status: ACTION_STATUS.applied, line: `Answered: ${words}.${kept}${again}` };
+    return { status: ACTION_STATUS.applied, line: `Answered: ${answer.words}.${kept}${again}` };
   } catch (error) {
     putBack();
     return failed(`Your answer didn't go through: ${messageOf(error)}. The card is back.`);

@@ -193,7 +193,7 @@ export const codexHost = {
     },
     inbox: {
       level: 'partial',
-      note: 'a question a session left behind becomes a card only for Claude Code sessions, which can be handed the answer'
+      note: 'a question a session left behind becomes a card only for Claude Code sessions, which can be opened again on the answer'
     }
   },
   setup: `Start codex from this home and run ${codexSkill('upgrade')}, which wires the home`,

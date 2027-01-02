@@ -36,6 +36,8 @@ export interface Call {
 /** What the rules can't know by themselves. */
 export interface Surroundings {
   readonly plugin: string;
+  /** The agent's home. */
+  readonly home: string;
   /** One look at a path: where it really is, through its links; undefined when nothing is there. */
   readonly look: (path: string) => Promise<{ readonly realPath?: string } | undefined>;
 }
@@ -64,8 +66,6 @@ const wordsOf = (command: string): string[] =>
 const DOT_GIT = /(^|\/)\.git(\/|$)/i;
 // The plugin's records of a home (what runs, what was approved, which host opens), which its own tools write.
 const DOT_STATE = /(^|\/)\.state(\/|$)/i;
-// The agreements and the operator's rules for what the agent does alone: a run that wrote one would widen the next.
-const EXTENSIONS = /(^|\/)extensions(\/|$)/i;
 // Tools that steer the run rather than act; anything else of the host's must say it only reads.
 const FLOW_TOOLS: readonly string[] = ['Agent', 'Skill', 'TodoWrite'];
 // How many folders deep a path is followed up before it counts as unplaceable.
@@ -117,11 +117,28 @@ const placed = async (look: Surroundings['look'], spelled: string, depth = 0): P
   return folder === undefined ? undefined : `${folder.replace(/\/$/, '')}/${name}`;
 };
 
-/** Whether a write to `path` lands inside one of `roots`, and nowhere `never` names, by its own spelling or its real one. */
-const mayWrite = async (look: Surroundings['look'], path: string, roots: readonly string[], never: readonly RegExp[]): Promise<boolean> => {
+// Whether a resolved path is in the home's `extensions`: the agreements, and the operator's rules for what the agent does
+// alone. A run that wrote one would widen the next, so a home that can't be placed refuses too. Compared without case,
+// since a Mac's disk ignores it.
+const isReserved = async ({ look, home }: Surroundings, target: string): Promise<boolean> => {
+  const [folder, real] = await Promise.all([placed(look, home), placed(look, `${home}/extensions`)]);
+  if (folder === undefined || real === undefined) {
+    return true;
+  }
+  const path = target.toLowerCase();
+  return [`${folder}/extensions`.toLowerCase(), real.toLowerCase()].some((place) => path === place || isInside(path, place));
+};
+
+/**
+ * Whether a write to `path` lands inside one of `roots`, outside the home's `extensions`, and nowhere `never` names, by
+ * its own spelling or its real one.
+ */
+const mayWrite = async (surroundings: Surroundings, path: string, roots: readonly string[], never: readonly RegExp[]): Promise<boolean> => {
+  const { look } = surroundings;
   const [target, ...real] = await Promise.all([placed(look, path), ...roots.map((root) => placed(look, root))]);
   return (
     target !== undefined &&
+    !(await isReserved(surroundings, target)) &&
     ![slashed(path), target].some((spelled) => never.some((pattern) => pattern.test(spelled))) &&
     real.some((root) => root !== undefined && (target === root || isInside(target, root)))
   );
@@ -162,13 +179,14 @@ const mayRun = (command: string, declared: readonly string[]): boolean => {
  * never into git's own files, its shell commands by declared prefix or git that reads, one at a time, and proposals
  * under its own name.
  */
-const judgeAgreement = async (run: Run, { tool, input, isReadOnly }: Call, { plugin, look }: Surroundings): Promise<Ruling> => {
+const judgeAgreement = async (run: Run, { tool, input, isReadOnly }: Call, surroundings: Surroundings): Promise<Ruling> => {
+  const { plugin, look } = surroundings;
   const { policy } = run;
   if (![...policy.tools, ...ENGINE_TOOLS].includes(tool)) {
     return deny(NOT_OWN_TOOL);
   }
   if (tool === 'Write' || tool === 'Edit') {
-    return (await mayWrite(look, pathOf(input), policy.writes, [DOT_GIT])) ? allow : deny(WRITE_OUTSIDE);
+    return (await mayWrite(surroundings, pathOf(input), policy.writes, [DOT_GIT])) ? allow : deny(WRITE_OUTSIDE);
   }
   if (tool === 'Bash') {
     const command = commandOf(input);
@@ -192,7 +210,8 @@ const judgeAgreement = async (run: Run, { tool, input, isReadOnly }: Call, { plu
  * The heartbeat's own runs (the brain refresh, the scouts): each agent its own tools; the scout's calls that leave the
  * machine never carry an email or a private name, and writes land inside the home. None has a shell.
  */
-const judgeBuiltIn = async (run: Run, { tool, input }: Call, { plugin, look }: Surroundings): Promise<Verdict> => {
+const judgeBuiltIn = async (run: Run, { tool, input }: Call, surroundings: Surroundings): Promise<Verdict> => {
+  const { plugin } = surroundings;
   const { policy } = run;
   if (![...policy.tools, ...ENGINE_TOOLS].includes(tool)) {
     return deny(OWN_TOOLS_ONLY);
@@ -207,7 +226,7 @@ const judgeBuiltIn = async (run: Run, { tool, input }: Call, { plugin, look }: S
     return deny(NO_PRIVATE_NAME);
   }
   if (tool === 'Edit' || tool === 'Write') {
-    return (await mayWrite(look, pathOf(input), policy.writes, [DOT_GIT, DOT_STATE, EXTENSIONS])) ? allow : deny(HOME_ONLY);
+    return (await mayWrite(surroundings, pathOf(input), policy.writes, [DOT_GIT, DOT_STATE])) ? allow : deny(HOME_ONLY);
   }
   return allow;
 };

@@ -15,7 +15,7 @@ export const proposalMessages: MessageLedger<ProposalLedger, Proposal> = {
     [
       draft && `A draft is ready at ${resolve(FOLDERS.HOME, draft)}. Read it first and work from it.`,
       // A card that asks may have no session of its own; started anyway, its question is what there is to talk through.
-      question && (answer ? `The operator answered this card: ${exchange(title, answer)}.` : `This card asks: ${title}`),
+      question && (answer ? `The operator answered this card: ${exchange(title, answer)}.` : `This card asks ${JSON.stringify(title)}.`),
       prompt || `${detail}\n\nTalk it through with the operator, then stop.`
     ]
       .filter(Boolean)

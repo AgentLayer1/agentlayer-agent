@@ -421,7 +421,7 @@ export const reopen = (ledger: ProposalLedger, id: string): ProposalLedger => ({
 });
 
 type Answered =
-  | { outcome: 'answered'; ledger: ProposalLedger; item: Proposal; before: Proposal; option?: AnswerOption }
+  | { outcome: 'answered'; ledger: ProposalLedger; item: Proposal & { answer: GivenAnswer }; before: Proposal; option?: AnswerOption }
   | { outcome: 'unknown' }
   | { outcome: 'already'; item: Proposal }
   | { outcome: 'refused'; reason: string };
@@ -429,9 +429,9 @@ type Answered =
 // The morning an answer that asks again puts its card off to.
 const againOn = ({ inDays = 1 }: AnswerOption, at: Date): string => localISO(shiftDate(todayDate(at), inDays), '08:00');
 
-// Whether this very answer is what puts the card off now, so the press was made twice. Another answer may still replace it.
+// Whether this same answer already puts the card off, so the press was made twice. Another answer may still replace it.
 const isRepeat = ({ answer, laterUntil }: Proposal, pick: number, option: AnswerOption, now: Date): boolean =>
-  option.does === DOES.again && answer?.pick === pick && !isShown(laterUntil, now.getTime()) && laterUntil === againOn(option, new Date(answer.at));
+  option.does === DOES.again && answer?.pick === pick && !isShown(laterUntil, now.getTime());
 
 /**
  * Records the operator's answer to a waiting card's question. One that asks again stays waiting, put off until 08:00 on
@@ -453,8 +453,8 @@ export const answerAmong = (ledger: ProposalLedger, id: string, reply: Reply, no
   if (!words) {
     return { outcome: 'refused', reason: 'pick' in reply ? `${before.title} has no answer ${reply.pick}.` : 'Write an answer first.' };
   }
-  const answered: Proposal = { ...before, answer: { words, at: nowISO(now), ...('pick' in reply ? { pick: reply.pick } : {}) } };
-  const item: Proposal =
+  const answered: Proposal & { answer: GivenAnswer } = { ...before, answer: { words, at: nowISO(now), ...('pick' in reply ? { pick: reply.pick } : {}) } };
+  const item: Proposal & { answer: GivenAnswer } =
     option?.does === DOES.again
       ? { ...answered, laterUntil: againOn(option, now) }
       : option?.does === DOES.session

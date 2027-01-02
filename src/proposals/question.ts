@@ -1,9 +1,10 @@
+import { isoMs } from '@/shared/date';
 import { isRecord } from '@/shared/json-block';
 
 /**
  * What choosing an option does. Code carries out each one, so a label can never do more than its row here: `note` keeps
  * the answer, `close` also closes the card's task, `again` asks once more some days on, `session` opens the card's session,
- * `reply` hands it to the session that asked. Only code makes a card with a `reply`.
+ * `reply` opens the session that asked again on it. Only code makes a card with a `reply`.
  */
 export const DOES = { note: 'note', close: 'close', again: 'again', session: 'session', reply: 'reply' } as const;
 export type Does = (typeof DOES)[keyof typeof DOES];
@@ -48,8 +49,11 @@ export const OPTIONS_MAX = 3;
 export const LABEL_MAX = 60;
 export const AGAIN_DAYS_MAX = 60;
 
-/** What a `reply` says, word for word: it goes into a conversation as the operator's, so a ledger can't word it. */
-export const GO_AHEAD = 'Yes, go ahead';
+/**
+ * What a `reply` says, word for word: it goes into a conversation as the operator's, so a ledger can't word it, and no
+ * more than yes, so it can't contradict "Should I wait?".
+ */
+export const YES = 'Yes';
 
 const isCount = (value: unknown): value is number => Number.isInteger(value) && Number(value) > 0;
 
@@ -80,14 +84,16 @@ export const parseQuestion = (data: unknown): Question | undefined => {
   const isWhole =
     options.length > 0 &&
     options.length === data.options.length &&
+    (data.asker === undefined || asker !== undefined) &&
+    (data.pick === undefined || (isCount(data.pick) && data.pick <= options.length)) &&
     options.every(({ does, inDays }) => does !== DOES.again || inDays) &&
-    options.every(({ does, label }) => does !== DOES.reply || (asker && label === GO_AHEAD));
+    options.every(({ does, label }) => does !== DOES.reply || (asker && label === YES));
   return isWhole ? { options, ...(isCount(data.pick) ? { pick: data.pick } : {}), ...(asker ? { asker } : {}) } : undefined;
 };
 
-/** The answer a card's ledger holds, undefined when there is none. */
+/** The answer a card's ledger holds; undefined when there is none, or when any part of it doesn't read. */
 export const parseAnswer = (data: unknown): GivenAnswer | undefined =>
-  isRecord(data) && typeof data.words === 'string' && typeof data.at === 'string'
+  isRecord(data) && typeof data.words === 'string' && typeof data.at === 'string' && isoMs(data.at) > 0 && (data.pick === undefined || isCount(data.pick))
     ? { words: data.words, at: data.at, ...(isCount(data.pick) ? { pick: data.pick } : {}) }
     : undefined;
 
@@ -99,7 +105,7 @@ export const doesText = ({ does, inDays = 1 }: AnswerOption, hasTask: boolean): 
     close: 'Notes it and closes the task',
     again: `${kept}, asks again ${inDays === 1 ? 'tomorrow' : `in ${inDays} days`}`,
     session: 'Opens a session',
-    reply: 'Tells the session that asked'
+    reply: 'Opens that session again'
   }[does];
 };
 

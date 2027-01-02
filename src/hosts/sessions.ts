@@ -214,7 +214,8 @@ const lastOf = (records: readonly ClaudeRecord[], pick: (record: ClaudeRecord) =
     .filter((value): value is string => Boolean(value))
     .at(-1) ?? null;
 
-const readClaude = (path: string): Read => {
+/** `said` picks the turns a reader of the session sees. */
+const readClaude = (path: string, said: (turn: TranscriptTurn) => TranscriptTurn[] = asTyped): Read => {
   const turns = turnsOf('claude', path);
   if (turns === null) {
     return { host: 'claude', file: path, reason: 'unreadable' };
@@ -241,7 +242,7 @@ const readClaude = (path: string): Read => {
     started: timestamps[0] ?? null,
     lastTimestamp,
     lastActive: epoch(lastTimestamp, mtimeOf(path)),
-    turns: turns.flatMap(asTyped),
+    turns: turns.flatMap(said),
     resume: resumeCommand('claude', id)
   };
 };
@@ -266,11 +267,16 @@ const claudeSessions = (store: string, { since, scopes }: ReadOptions): Read[] =
   claudeFiles(store)
     .filter((path) => claudeFolderInScope(basename(dirname(path)), scopes))
     .filter((path) => mtimeOf(path) >= since)
-    .map(readClaude);
+    .map((path) => readClaude(path));
+
+// What closing a session leaves behind, which says nothing. Anything else after its last word is news, even words the
+// host could have written: a tagged answer is still the operator's.
+const withoutExit = (turn: TranscriptTurn): TranscriptTurn[] => (turn.role === 'user' && /^\s*<local-command-/.test(turn.text) ? [] : [turn]);
 
 /**
- * The Claude Code sessions that are `home`'s own, all since a time or one by its id: started in the home itself and still
- * inside it. A folder beside it can be another agent's, and a session started anywhere else opens again only from there.
+ * The Claude Code sessions that are `home`'s own, all since a time or one by its id, with every turn after its last word:
+ * started in the home itself and still inside it. A folder beside it can be another agent's, and a session started
+ * anywhere else opens again only from there.
  */
 export const claudeSessionsOf = (
   home: string,
@@ -281,8 +287,8 @@ export const claudeSessionsOf = (
   return entries(folder)
     .filter((name) => (id === undefined ? name.endsWith('.jsonl') && !name.startsWith('agent-') : name === `${id}.jsonl`))
     .map((name) => join(folder, name))
-    .filter((path) => mtimeOf(path) >= since)
-    .map(readClaude)
+    .filter((path) => mtimeOf(path) >= since && claudeFolderCwd([path]) === home)
+    .map((path) => readClaude(path, withoutExit))
     .filter(isSession)
     .filter(({ cwd, lastActive }) => cwd !== null && isInside(cwd, home) && lastActive >= since);
 };

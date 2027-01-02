@@ -49,11 +49,19 @@ describe('a question a session left', () => {
     expect(questionLeft(session(1, 'Two ways.\n\nWhich do you want?\n\n1. Rebase it\n   on main\n2. Merge it', 4))).toMatchObject({ question: 'Which do you want?', hasChoices: true });
   });
 
+  test('is found right under a heading or a code block', () => {
+    expect(questionLeft(session(1, 'Done.\n\n## Next\nShould I push it?', 4))?.question).toBe('Should I push it?');
+    expect(questionLeft(session(1, '```sh\ngit push\n```\nRun it?', 4))?.question).toBe('Run it?');
+  });
+
   test.each([
     ['a list', 'Open points:\n\n- Is the key rotated?\n- Who owns the deploy?'],
     ['a list right under its line', 'Open points:\n- Who owns the deploy?'],
     ['a quote', 'The reviewer wrote:\n\n> Should this be cached?'],
     ['a table', '| a | b? |'],
+    ['a table with open sides', 'Option | Proceed?'],
+    ['a quote that runs on', '> The reviewer asked\nshould this be cached?'],
+    ['a lettered list', 'Open points:\n\na) Ship it\nb) Should we tell them?'],
     ['code', 'The flag is `isReady?`'],
     ['an address', 'See https://example.com/?']
   ])('is none that only stands in %s', (_what, text) => {
@@ -63,7 +71,9 @@ describe('a question a session left', () => {
   test('offers a yes only to what a yes answers, recommends nothing, and is another card when asked again', () => {
     const cardOf = (text: string, before: HostSession['turns'] = []) => looseEnds([session(1, '', 4, { turns: [...before, { role: 'assistant', text }] })], null, NOW)[0];
     const does = (text: string) => cardOf(text)?.question?.options.map((option) => option.does);
-    expect([does('Want me to push it?'), does('Which database?'), does('Should I push it or wait?'), does('Shall I?\n\n- now\n- later')]).toEqual([['reply', 'note'], ['note'], ['note'], ['note']]);
+    expect([does('Want me to push it?'), does('Should I wait for the review?'), does('Proceed?')]).toEqual(Array(3).fill(['reply', 'note']));
+    const facts = ['Which database?', 'Should I push it or wait?', 'Should I push now / later?', 'Shall I?\n\n- now\n- later', 'Can you share the log?', 'Do you have the key?', 'Is there anything else?'];
+    expect(facts.map(does)).toEqual(facts.map(() => ['note']));
     expect(cardOf('Proceed?')?.question?.pick).toBeUndefined();
     expect(cardOf('Proceed?', [{ role: 'assistant', text: 'Proceed?' }, { role: 'user', text: 'yes' }])?.source).not.toBe(cardOf('Proceed?')?.source);
   });
@@ -102,9 +112,9 @@ describe('a habit in the answers', () => {
     expect(habits({ proposals: [...five.slice(1), answered(1, { responsibility: 'brain' })] })).toEqual([]);
   });
 
-  test('counts an answer whatever its card did next: a session it opened, a day it asks again', () => {
+  test('counts an answer though its card asks again, and never one that opened a session, which no rule can grant', () => {
     const opens = (number: number) => answered(number, { state: 'started', question: { options: [{ label: 'Open', does: 'session' }, { label: 'No', does: 'note' }], pick: 1 } });
-    expect(habits({ proposals: [1, 2, 3, 4, 5].map(opens) }).map(({ source }) => source)).toEqual(['delegation:tasks:session']);
+    expect(habits({ proposals: [1, 2, 3, 4, 5].map(opens) })).toEqual([]);
     expect(habits({ proposals: five.map((card) => ({ ...card, state: 'waiting' as const })) })).toHaveLength(1);
   });
 

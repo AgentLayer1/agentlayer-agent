@@ -13,11 +13,10 @@ const read = (body: string): string => {
 afterAll(() => rmSync(resolve(DRAFTS, 'x.md'), { force: true }));
 
 test.each([
-  ['the whole of one with no notes', 'Hi Ada,\n\nDid it come?', 'Hi Ada,\n\nDid it come?'],
-  ['what stands above its one rule', 'Hi Ada.\n\n---\n\nRests on notes.md', 'Hi Ada.'],
-  ['the same under any rule', 'Hi Ada.\n\n***\n\nRests on notes.md', 'Hi Ada.'],
-  ['a heading underlined with dashes, whole', 'Reply\n---\n\nHi Ada.', 'Reply\n---\n\nHi Ada.'],
-  ['nothing when the rules could be its own', 'Part one.\n\n---\n\nPart two.\n\n---\n\nRests on notes.md', '']
+  ['what stands above its end line', 'Hi Ada,\n\nDid it come?\n\n<!-- notes -->\n\nRests on notes.md', 'Hi Ada,\n\nDid it come?'],
+  ['its own rules with it', 'Part one.\n\n---\n\nPart two.\n\n<!-- notes -->\n', 'Part one.\n\n---\n\nPart two.'],
+  ['nothing of one that never says where it ends', 'Hi Ada.\n\n## Notes\n\nNot checked.', ''],
+  ['nothing of one that says it twice', 'Hi.\n<!-- notes -->\nx\n<!-- notes -->\ny', '']
 ])('a card shows %s', (_what, body, shown) => {
   expect(read(body)).toBe(shown);
 });

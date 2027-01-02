@@ -352,7 +352,9 @@ async function run(): Promise<void> {
   const { log } = await import('@/shared/log');
   if (group !== 'guard' && group !== 'policy' && group !== 'session-state') {
     // guard runs before every shell command, session-state on every turn; logging each run would drown the file.
-    log.with('cli').info(`${group}${command ? ` ${command}` : ''}${args.length ? ` ${args.join(' ')}` : ''}`);
+    // What the operator typed as an answer stays out, in both forms it arrives in (`--text=`, a click's `text:`).
+    const words = args.map((arg) => arg.replace(/(^--text=|\btext:).*$/s, '$1…'));
+    log.with('cli').info(`${group}${command ? ` ${command}` : ''}${words.length ? ` ${words.join(' ')}` : ''}`);
   }
 
   const { FOLDERS, TIMEZONE, homeLauncher, isInitialized } = await import('@/config');

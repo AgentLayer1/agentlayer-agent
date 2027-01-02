@@ -1317,6 +1317,7 @@ describe('the guard', () => {
     expect(await check($, 'Write', { file_path: `${HOME}/.git/hooks/post-commit` }, brain)).toMatchObject({ decision: 'deny', reason: expect.stringContaining('.git') });
     expect(await check($, 'Edit', { file_path: `${HOME}/.state/ledger/proposals.json` }, brain)).toMatchObject({ decision: 'deny', reason: expect.stringContaining('own state') });
     expect(await check($, 'Write', { file_path: `${HOME}/extensions/delegation.md` }, brain), 'the rules it would be told next').toMatchObject({ decision: 'deny', reason: expect.stringContaining('extensions') });
+    expect(await check($, 'Write', { file_path: `${HOME}/projects/extensions/README.md` }, brain), 'a folder that only shares the name').toMatchObject({ decision: 'allow' });
     expect(await check($, 'Bash', { command: 'ls' }, brain)).toMatchObject({ decision: 'deny', reason: expect.stringContaining('own tools') });
     expect(await check($, tool('github_fast_forward'), {}, brain), 'no way into a code folder').toMatchObject({ decision: 'deny' });
     expect(await check($, tool('brain_refresh_finish'), {}, brain)).toMatchObject({ decision: 'allow' });

@@ -202,9 +202,9 @@ const MESSAGE_AREAS = ['needs', 'proposals', 'notes', 'later'];
 
 // Every agent's inbox as one. Each item keeps the agent it came from, and its row sends every press there (`deskRow`), so
 // none goes to another home. An agent's work, reports and jobs stay on its own page.
-const everyoneModel = (agents) => {
+const everyoneModel = (agents, requestsOf = () => ({})) => {
   const all = agents.map(({ home, entry, heartbeat }) => {
-    const model = ideaModel(entry, heartbeat);
+    const model = ideaModel(entry, heartbeat, requestsOf(home));
     const agent = entry.emoji + ' ' + entry.name;
     const keyed = (key) => home + '/' + key;
     const own = (item) => ({

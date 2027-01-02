@@ -14,6 +14,8 @@ import { AGAIN_DAYS_MAX, LABEL_MAX, OFFERED, OPTIONS_MAX, questionProblem, type 
 import { BACKLOG, LIMITS, showingNow, SOURCE_PATTERN, swapProposals, type CardTask, type ProposalInput } from './rules';
 
 const text = (max: number) => z.string().trim().max(max);
+// What is quoted back later as one line: to the operator, on a task, in another job's brief.
+const line = (max: number) => text(max).regex(/^[^\n\v\f\r\u0085\u2028\u2029]*$/, 'one line');
 
 const RETIRE = z.object({
   id: z.string().trim().min(1).describe('A showing proposal, by its id.'),
@@ -39,7 +41,7 @@ const PROPOSAL = z.object({
     .describe(
       'What it comes from, the key that keeps it from being proposed twice: task:<id>, task:<id>:<step> for a second step on it, gh:<owner>/<repo>#<n>, sync, or <name>:<key>.'
     ),
-  title: text(LIMITS.title)
+  title: line(LIMITS.title)
     .min(1)
     .describe('What the session does, as an imperative: "Finish the reply to your accountant".'),
   trigger: text(LIMITS.trigger)
@@ -70,14 +72,14 @@ const PROPOSAL = z.object({
   draft: text(400)
     .default('')
     .describe(
-      'A finished draft this session starts from, as its path under reports/drafts/; the card links it, and takes the place of one already waiting on the same source without a draft. Empty when there is none.'
+      'A finished draft this session starts from, as its path under reports/drafts/; the card links it, shows and copies what stands above its `<!-- notes -->` line, and takes the place of one already waiting on the same source without a draft. Empty when there is none.'
     ),
   question: z
     .object({
       options: z
         .array(
           z.object({
-            label: text(LABEL_MAX).min(1).describe('The answer in the operator\'s words: "Yes, it\'s lodged", "I sent it", "No, I\'ll send this".'),
+            label: line(LABEL_MAX).min(1).describe('The answer in the operator\'s words: "Yes, it\'s lodged", "I sent it", "No, I\'ll send this".'),
             does: z
               .enum(OFFERED)
               .describe(

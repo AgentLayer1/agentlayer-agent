@@ -197,10 +197,6 @@ export const FOLDERS = {
   get SCRATCH() {
     return resolve(liveRoot(), 'scratch');
   },
-  /** Answers on their way to an open session, a file each: where no agent can write, since each goes in as the operator's. */
-  get ANSWERS() {
-    return resolve(secretsRoot(), 'answers');
-  },
   /** Deny-gated secrets dir (0700). */
   get SECRETS() {
     return secretsRoot();

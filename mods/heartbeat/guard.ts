@@ -142,6 +142,7 @@ async function guardResponsibility(
     { tool: String(e.tool), input: e.input, isReadOnly: e.isReadOnly === true },
     {
       plugin: $.plugin.name,
+      home: await $.session.root(),
       // The engine answers a refused look with no realPath and rejects only for a path that isn't there.
       look: (path) => $.fs.stat(path, { resolve: true }).catch(() => undefined)
     }

@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { FILES, FOLDERS } from '@/config';
-import { endLive, promptState, readLive, writeLive } from '@/live/live';
+import { endLive, mayBeOpen, promptState, readLive, writeLive } from '@/live/live';
 
 const base = mkdtempSync(join(tmpdir(), 'live-'));
 afterAll(() => rmSync(base, { recursive: true, force: true }));
@@ -22,13 +22,24 @@ describe('live sessions', () => {
     expect(readLive(at(6), dir)[0]?.since).toBe(at(6).toISOString());
   });
 
-  test('a working session silent ten minutes reads as stopped; an idle one stays; a day-old file is removed', () => {
+  test('a working session silent ten minutes reads as stopped; an idle one stays for a day, and its file for four', () => {
     const dir = join(base, 'stale');
     writeLive('codex', 'w', 'working', at(0), dir);
     writeLive('claude', 'i', 'idle', at(0), dir);
     expect(readLive(at(11), dir).map((session) => session.sessionId)).toEqual(['i']);
     expect(readLive(at(25 * 60), dir)).toEqual([]);
+    expect(existsSync(join(dir, 'claude-i.json'))).toBe(true);
+    expect(readLive(at(97 * 60), dir)).toEqual([]);
     expect(existsSync(join(dir, 'claude-i.json'))).toBe(false);
+  });
+
+  test('a session may be open until it says it ended, a day of silence or not', () => {
+    const dir = join(base, 'open');
+    writeLive('claude', 'o', 'idle', at(0), dir);
+    readLive(at(50 * 60), dir);
+    expect(mayBeOpen('claude', 'o', dir)).toBe(true);
+    endLive('claude', 'o', dir);
+    expect(mayBeOpen('claude', 'o', dir)).toBe(false);
   });
 
   test("a session's end removes its file, and a broken file is removed when read", () => {

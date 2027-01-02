@@ -9,7 +9,7 @@ import { basename, normalize } from 'node:path';
 // A run never writes the whole home, a dot folder (host settings, hooks, state, secrets) or `extensions/`, where its
 // own agreement and commands live: any of them would let it change what it's allowed.
 const guardedWrite = (path: string): boolean => {
-  const [head = ''] = normalize(path).split('/');
+  const [head = ''] = normalize(path).split(/[\\/]/);
   return head.startsWith('.') || head.toLowerCase() === 'extensions';
 };
 

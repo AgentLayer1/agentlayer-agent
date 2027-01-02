@@ -228,6 +228,26 @@ describe('every agent’s inbox in one page', () => {
     expect(opened).toEqual(['https://example.com/a']);
   });
 
+  test('with no agent left to read, nothing stays on show', () => {
+    const page = inApp({ status: 'applied', line: '' });
+    page.showAll(agents());
+    expect(page.showAll([])).toBe(0);
+    expect(page.document.querySelectorAll('#inbox .mail-row')).toHaveLength(0);
+  });
+
+  test('a Run now handed over stays pressed, in the home it was for', async () => {
+    const page = inApp({ status: 'requested', line: 'Runs on the next tick.' });
+    const broken = agents().map((agent) => ({ ...agent, entry: { ...agent.entry, proposals: [], responsibilities: [{ ...job, group: 'error', line: 'It broke.' }] } }));
+    page.showAll(broken);
+    const runs = () => [...page.document.querySelectorAll<HTMLButtonElement>('#bundle-needs .inside > .actions button')].filter((button) => /^(Run now|Requested)$/.test(button.textContent ?? ''));
+    page.document.querySelectorAll<HTMLElement>('#inbox .bundle-count, #inbox .bundle-heading').forEach((button) => button.click());
+    expect(runs().map((button) => button.disabled)).toEqual([false, false]);
+    runs()[1]?.click();
+    await Bun.sleep(5);
+    expect(runs().map((button) => [button.textContent, button.disabled])).toEqual([['Run now', false], ['Requested', true]]);
+    expect(page.lines).toEqual([{ line: 'responsibility run ai-news', home: 'H2' }]);
+  });
+
   test('draws nothing again when only a heartbeat ticked', () => {
     const page = inApp({ status: 'applied', line: '' });
     const all = agents();
@@ -264,6 +284,7 @@ test('with two questions under a failed job, a number answers the one being answ
     }
   };
   pressOne((row) => row.querySelector('summary'));
+  pressOne((row) => row.querySelector('.inside > .actions button'));
   pressOne((row) => [...row.querySelectorAll('.related')].find((part) => part.textContent?.includes('p-b?'))?.querySelector('.answer'));
   await Bun.sleep(0);
   expect(page.lines).toEqual(['messages answer p-b 1']);
