@@ -2161,7 +2161,10 @@ const pageStatus = (snap: StatusSnapshot): string => {
 // The generated timestamp lives in the footer, and the operator card carries
 // the timezone — the banner only needs identity plus a Finder-able home path.
 const sidebarBanner = (snap: StatusSnapshot): string =>
-  sideBanner({ ...snap.persona, dateline: pathLink(snap.runtime.home) }, snap.runtime.version);
+  sideBanner(
+    { ...snap.persona, dateline: pathLink(snap.runtime.home) },
+    snap.runtime.baselineVersion ?? snap.runtime.version
+  );
 
 const sidebarNav = (snap: StatusSnapshot): string =>
   PAGES.filter((item) => !('hidden' in item && item.hidden))

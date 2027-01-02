@@ -169,6 +169,7 @@ describe('sessionStart', () => {
       () => sessionStart()
     );
     expect(result.systemMessage).toContain('Upgrade:');
+    expect(result.systemMessage).toMatch(/Agent: .* · v0\.0\.1$/m);
     expect(result.systemMessage).not.toContain('status line');
     expect(result.additionalContext).not.toContain(staleCli);
   });

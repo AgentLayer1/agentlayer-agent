@@ -43,7 +43,7 @@ import { isReadable, readable } from '@/shared/readable';
 import { livePins } from '@/status/surfaces';
 import { statusLineDrift } from '@/statusline/setting';
 import { getUpgradeStatus } from '@/upgrade/status';
-import { readMigratedFrom } from '@/upgrade/version';
+import { readHomeBaseline, readMigratedFrom } from '@/upgrade/version';
 import { execSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { basename, relative, resolve, sep } from 'node:path';
@@ -374,7 +374,7 @@ function renderBanner(
     return `    ${STATUS_ICON[e.status]} ${label}  ${size}${note}`;
   });
   const head = [
-    `  ${agentEmoji() || '🤖'} Agent:     ${paint(agentDisplayName(), ANSI.bold, rgbEscape(agentColors().primary))} · v${PLUGIN_VERSION}`,
+    `  ${agentEmoji() || '🤖'} Agent:     ${paint(agentDisplayName(), ANSI.bold, rgbEscape(agentColors().primary))} · v${readHomeBaseline() ?? PLUGIN_VERSION}`,
     `  🏠 Home:      ${FOLDERS.HOME}`,
     `  📚 Context:   ${alwaysLoaded === null ? '' : `${formatKB(alwaysLoaded)} of home files and `}${formatKB(contextBytes)} added today:`
   ];

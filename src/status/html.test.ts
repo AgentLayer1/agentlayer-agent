@@ -688,6 +688,12 @@ describe('renderDashboardHtml', () => {
     expect(html).toContain('ab-016 decided; spec reworked.');
   });
 
+  test('the sidebar banner shows the version the home is on while an upgrade waits', () => {
+    const { runtime } = makeSnapshot();
+    const html = renderDashboardHtml(makeSnapshot({ runtime: { ...runtime, version: '0.1.5', upgradeState: 'pending' } }));
+    expect(html).toContain('<span class="ver">v0.1.4</span>');
+  });
+
   test("the sidebar banner carries the agent's own name and emoji", () => {
     const base = makeSnapshot();
     const renamed = renderDashboardHtml({ ...base, persona: { ...base.persona, name: 'Scout', emoji: '🦉' } });
