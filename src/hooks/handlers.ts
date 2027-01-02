@@ -17,7 +17,7 @@ import { DEFAULT_HOST, hostNamed } from '@/hosts/registry';
 import { CLI_COMMAND } from '@/shared/naming';
 import { log as baseLog } from '@/shared/log';
 import { pinHome } from '@/shared/settings-env';
-import { endLive, isLiveState, LIVE_STATE, writeLive, type LiveState } from '@/live/live';
+import { endLive, isLiveState, LIVE_STATE, liveStateOf, writeLive, type LiveState } from '@/live/live';
 
 const log = baseLog.session.with('capture');
 
@@ -185,6 +185,11 @@ export const runSessionStart = async (flag: Flag): Promise<number> => {
   }
   if (host) {
     await recordFor(host, payload);
+  }
+  // The mod hears only changes, and a session rests, unsaid, until its first turn. One already recorded may be mid-turn:
+  // a compaction starts it again.
+  if (host?.liveFromMod && payload?.sessionId && !liveStateOf(host.name, payload.sessionId)) {
+    await noteLive(host.name, payload, LIVE_STATE.idle);
   }
   const { sessionStart } = await import('@/hooks/session-start');
   const isTerminal = host?.terminal() ?? false;

@@ -143,7 +143,7 @@ you a question and take the answer in the inbox. Knowledge, projects and reports
 - The Windows setup guide dropped the packs given with `-Packs`.
 - On Codex, a command the home asks about or denies could slip past its rule when it was written another way, such
   as `git -C <repo> push`, or a push inside brackets or with a variable. The shell guard now refuses a denied
-  command however it is written, and has the agent write an asked one so the rule sees it.
+  command written in any of those ways, and has the agent write an asked one so the rule sees it.
 - An upgrade from a clone, in a home with no GitHub token, asked to run a `git pull` that the sandbox then
   stopped. The plugin fetches its own public repo without a token now, and asks nothing.
 - An upgrade could leave an old line of the plugin's in a wiki article beside its correction. It now offers to

@@ -253,12 +253,12 @@ const BRANCH_SLOTS = [
   { slot: 'integration', candidates: ['develop', 'dev'] }
 ] as const;
 
+const NO_CREDENTIAL_ARGS = ['-c', 'credential.helper='] as const;
 /**
  * Pins fetch auth to the scoped PAT. The empty value resets any inherited helper chain
  * (osxkeychain), so the operator's broader git credential can never be used for this fetch —
  * the read-only token is the only capability in play.
  */
-const NO_CREDENTIAL_ARGS = ['-c', 'credential.helper='] as const;
 const CREDENTIAL_ARGS = [...NO_CREDENTIAL_ARGS, '-c', 'credential.helper=!gh auth git-credential'] as const;
 
 const RepoSyncStatus = {
@@ -379,6 +379,9 @@ export const classifyFetchFailure = (stderr: string): FetchFailureReason => {
   return FetchFailureReason.Unknown;
 };
 
+/** Whether a fetch with no token was asked for a login, which GitHub does for a repo that is private or isn't there. */
+export const asksForLogin = (stderr: string): boolean => /could not read username/i.test(stderr);
+
 const revParse = async (path: string, ref: string): Promise<string> =>
   (await runGit(path, ['rev-parse', ref])).stdout.trim();
 
@@ -433,7 +436,7 @@ export const fastForwardBranch = async (
 };
 
 /**
- * One authenticated network call (the `--prune` fetch of every remote head over HTTPS), then
+ * One network call (the `--prune` fetch of every remote head over HTTPS), then
  * local-only ref work. The checkout's own `origin` URL is never read for transport and never
  * rewritten, so an SSH remote keeps working for the operator's own pushes. `path` is already
  * absolute — tilde expansion happens once, at the boundary.
@@ -488,15 +491,14 @@ const syncRepo = async (path: string, { isNamed }: { isNamed: boolean }): Promis
     { ...(credential && { GITHUB_TOKEN: credential.value }), GIT_TERMINAL_PROMPT: '0', GIT_ASKPASS: '' }
   );
   if (fetched.code !== 0) {
-    const reason = classifyFetchFailure(fetched.stderr);
-    if (!credential && reason !== FetchFailureReason.Network) {
+    if (!credential && asksForLogin(fetched.stderr)) {
       return notConfigured;
     }
     return {
       repo: path,
       slug,
       status: RepoSyncStatus.FetchFailed,
-      reason,
+      reason: classifyFetchFailure(fetched.stderr),
       detail: `${fetched.stderr.split('\n').filter(Boolean).at(-1) ?? ''} (${credential ? `as ${credential.key}` : 'with no token'})`,
       branches: []
     };
